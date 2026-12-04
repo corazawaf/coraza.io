@@ -7,7 +7,7 @@ lastmod: 2020-11-16T13:59:39+01:00
 draft: false
 images: []
 keywords: ["Coraza WAF tutorial", "WAF quick start", "Go WAF setup", "web application firewall Go", "Coraza getting started"]
-weight: 110
+weight: 120
 toc: true
 sitemap:
   priority: 0.8

@@ -3,10 +3,10 @@ title: "Operators"
 description: "Complete reference for all operators available in Coraza WAF SecLang rules, used to match variables against patterns, ranges, and conditions."
 lead: "This section documents the operators currently available in Coraza."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-03-23T20:12:27+01:00"
+lastmod: "2026-12-04T14:08:03+02:00"
 draft: false
 images: []
-weight: 100
+weight: 250
 toc: true
 ---
 

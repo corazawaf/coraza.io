@@ -3,10 +3,10 @@ title: "Variables"
 description: "Reference for all SecLang variables available in Coraza WAF, covering request, response, server, and collection variables used in rules."
 lead: "Reference for all SecLang variables available in Coraza WAF, covering request, response, server, and collection variables used in rules."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-10-15T17:34:21+02:00"
+lastmod: "2026-12-04T14:08:10+02:00"
 draft: false
 images: []
-weight: 100
+weight: 270
 toc: true
 ---
 

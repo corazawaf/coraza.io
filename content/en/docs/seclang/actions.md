@@ -3,10 +3,10 @@ title: "Actions"
 description: "Complete reference for all SecLang actions in Coraza WAF, used to define rule responses such as blocking, allowing, logging, and redirecting."
 lead: "The action of a rule defines how to handle HTTP requests that have matched one or more rule conditions."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-10-15T17:34:20+02:00"
+lastmod: "2026-12-04T14:07:55+02:00"
 draft: false
 images: []
-weight: 100
+weight: 230
 toc: true
 ---
 

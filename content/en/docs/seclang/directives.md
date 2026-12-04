@@ -3,10 +3,10 @@ title: "Directives"
 description: "Complete reference for all Coraza WAF SecLang directives used to configure the engine, load rules, and control request and response inspection."
 lead: "The following section outlines all of the Coraza directives."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-10-15T17:34:19+02:00"
+lastmod: "2026-12-04T14:07:51+02:00"
 draft: false
 images: []
-weight: 10
+weight: 210
 toc: true
 versions: v3.0+
 ---
