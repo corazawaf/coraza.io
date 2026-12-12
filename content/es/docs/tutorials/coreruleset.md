@@ -70,3 +70,7 @@ func initCoraza() {
 ## Configuración
 
 Por favor consulta [https://coreruleset.org/docs/deployment/install/](https://coreruleset.org/docs/deployment/install/) para ejemplos de configuración.
+
+## Controles complementarios del lado del navegador
+
+Un WAF y el OWASP Core Rule Set inspeccionan las solicitudes y aplican reglas de filtrado, pero no sustituyen las políticas de respuesta aplicadas por el navegador. Para una evaluación práctica de Content Security Policy (CSP), HSTS, protecciones contra clickjacking y otras cabeceras HTTP de seguridad, consulta [HTTP Security Headers: Guide to CSP, HSTS and Bypass](https://en.hackita.it/articoli/security-headers/).
