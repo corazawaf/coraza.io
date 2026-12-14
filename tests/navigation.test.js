@@ -226,3 +226,77 @@ describe('Deploy Anywhere Section', () => {
     await page.close();
   });
 });
+
+
+describe('Documentation navigation and flow', ()=>{
+  const CHAIN = [
+    '/docs/tutorials/introduction/',
+    '/docs/tutorials/quick-start/',
+    '/docs/tutorials/coreruleset/',
+    '/docs/tutorials/using-plugins/',
+    '/docs/seclang/directives/',
+    '/docs/seclang/syntax/',
+    '/docs/seclang/actions/',
+    '/docs/seclang/execution-flow/',
+    '/docs/seclang/operators/',
+    '/docs/seclang/transformations/',
+    '/docs/seclang/variables/',
+    '/docs/reference/internals/',
+    '/docs/reference/benchmarks/',
+    '/docs/reference/body-processing/',
+    '/docs/reference/extending/',
+  ];
+
+  async function pagerOf(page, path) {
+    await page.goto(`${BASE_URL}${path}`, { waitUntil: 'domcontentloaded' });
+    return page.evaluate(() => {
+      // .page-nav is the pager; .card-nav is the link-card shortcode's wrapper.
+      const href = (sel) => document.querySelector(sel)?.getAttribute('href') ?? null;
+      return {
+        prev: href('.page-nav .card:not(.text-end) a'),
+        next: href('.page-nav .card.text-end a'),
+      };
+    });
+  }
+
+  async function expectChain(prefix) {
+    const page = await newPage();
+    for (let i = 0; i < CHAIN.length; i++) {
+      const path = `${prefix}${CHAIN[i]}`;
+      const { prev, next } = await pagerOf(page, path);
+      // Include the path so a failure names the offending page.
+      expect({ path, prev, next }).toEqual({
+        path,
+        prev: i === 0 ? null : `${prefix}${CHAIN[i - 1]}`,
+        next: i === CHAIN.length - 1 ? null : `${prefix}${CHAIN[i + 1]}`,
+      });
+    }
+    await page.close();
+  }
+
+  test('navigation flow - Prev and Next navigation', async () => {
+    await expectChain('');
+  }, 120000);
+
+  test('navigation flow - Prev and Next navigation in Spanish', async () => {
+    await expectChain('/es');
+  }, 120000);
+
+  test('sidebar lists every docs page in reading order', async () => {
+    const page = await newPage();
+    await page.goto(`${BASE_URL}${CHAIN[0]}`, { waitUntil: 'networkidle0' });
+
+    const { sections, links } = await page.evaluate(() => ({
+      sections: [...new Set(Array.from(
+        document.querySelectorAll('nav.section-nav.docs-links details > summary')
+      ).map((s) => s.textContent.trim()))],
+      links: [...new Set(Array.from(
+        document.querySelectorAll('nav.section-nav.docs-links a[href^="/docs/"]')
+      ).map((a) => a.getAttribute('href')))],
+    }));
+
+    expect(sections).toEqual(['Tutorials', 'Seclang', 'Reference']);
+    expect(links).toEqual(CHAIN);
+    await page.close();
+  }, 30000);
+})
