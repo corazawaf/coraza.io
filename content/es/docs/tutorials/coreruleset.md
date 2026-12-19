@@ -70,3 +70,7 @@ func initCoraza() {
 ## Configuración
 
 Por favor consulta [https://coreruleset.org/docs/deployment/install/](https://coreruleset.org/docs/deployment/install/) para ejemplos de configuración.
+
+## Reglas personalizadas
+
+Coraza no normaliza la ruta de la solicitud, así que una regla personalizada anclada a una ruta junto a CRS necesita `t:normalizePath`. Consulta [Normalización de rutas]({{< relref "/docs/reference/path-normalization" >}}).
