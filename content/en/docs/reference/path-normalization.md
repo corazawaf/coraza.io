@@ -47,7 +47,7 @@ Many upstreams map the non-canonical spellings other than `\` back to `/admin/se
 - `t:normalizePathWin` does the same after turning `\` into `/`. It also strips NTFS alternate data stream suffixes and trailing dots and spaces from each component.
 - `normalisePath` and `normalisePathWin` are accepted spellings of the same transformations.
 
-`REQUEST_FILENAME` is already decoded unless the URI has a malformed escape, so `t:urlDecode` before `t:normalizePath` is only needed for rules that must cover that case, or that guard an upstream which decodes a second time: `/%252e/admin/secret` reaches the rule as `/%2e/admin/secret`, and only `t:urlDecode,t:normalizePath` blocks it. Add `t:normalizePath` to every rule that anchors on a path:
+`REQUEST_FILENAME` is already decoded unless the URI has a malformed escape, so `t:urlDecode` before `t:normalizePath` is only needed for rules that must cover that case, or that guard an upstream which decodes a second time: `/%252e/admin/secret` reaches the rule as `/%2e/admin/secret`, and only `t:urlDecode,t:normalizePath` blocks it. `t:urlDecode` also turns a literal `+` into a space, so `/admin+secret` no longer matches `@streq /admin+secret`. If the upstream keeps `+`, keep a rule with only `t:normalizePath` next to the decoded one. Add `t:normalizePath` to every rule that anchors on a path:
 
 ```apache
 SecRule REQUEST_FILENAME "@streq /admin/secret" "id:2,phase:1,t:normalizePath,deny,status:403"

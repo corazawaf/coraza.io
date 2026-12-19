@@ -47,7 +47,7 @@ Muchos servidores de aplicación resuelven a `/admin/secret` las variantes no ca
 - `t:normalizePathWin` hace lo mismo después de convertir `\` en `/`. Además elimina los sufijos de flujos de datos alternativos de NTFS y los puntos y espacios finales de cada componente.
 - `normalisePath` y `normalisePathWin` son variantes aceptadas de las mismas transformaciones.
 
-`REQUEST_FILENAME` ya llega decodificada salvo que el URI tenga un escape mal formado, así que `t:urlDecode` antes de `t:normalizePath` solo hace falta en las reglas que deban cubrir ese caso, o que protejan un upstream que decodifica por segunda vez: `/%252e/admin/secret` llega a la regla como `/%2e/admin/secret` y solo `t:urlDecode,t:normalizePath` lo bloquea. Conviene añadir `t:normalizePath` a toda regla anclada a una ruta:
+`REQUEST_FILENAME` ya llega decodificada salvo que el URI tenga un escape mal formado, así que `t:urlDecode` antes de `t:normalizePath` solo hace falta en las reglas que deban cubrir ese caso, o que protejan un upstream que decodifica por segunda vez: `/%252e/admin/secret` llega a la regla como `/%2e/admin/secret` y solo `t:urlDecode,t:normalizePath` lo bloquea. `t:urlDecode` también convierte un `+` literal en un espacio, así que `/admin+secret` deja de coincidir con `@streq /admin+secret`. Si el upstream conserva el `+`, conviene mantener una regla solo con `t:normalizePath` junto a la decodificada. Conviene añadir `t:normalizePath` a toda regla anclada a una ruta:
 
 ```apache
 SecRule REQUEST_FILENAME "@streq /admin/secret" "id:2,phase:1,t:normalizePath,deny,status:403"
