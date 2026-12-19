@@ -14,8 +14,8 @@ toc: true
 
 | Variable | Content |
 |----------|---------|
-| `REQUEST_URI` | Path and query string as received, not percent-decoded. An absolute-form target loses its scheme and host. |
-| `REQUEST_URI_RAW` | The request target verbatim, before any parsing. |
+| `REQUEST_URI` | Path and query string as received, not percent-decoded. An absolute-form target loses its scheme and host, and a raw `#` before any `?` drops the fragment. |
+| `REQUEST_URI_RAW` | The request target verbatim, before any parsing. Use it for rules that need the fragment. |
 | `REQUEST_FILENAME` | The path without the query string. Percent-decoded whenever the URI parses. After a malformed escape such as `%zz` it is left as received and `URI_PARSE_ERROR` is set. A raw `#` also sets the flag and drops the fragment, and the path is still decoded. Not normalised. |
 | `REQUEST_BASENAME` | The part of `REQUEST_FILENAME` after the last `/` or `\`, or the whole path when it ends in one. |
 
@@ -47,7 +47,7 @@ Many upstreams map the non-canonical spellings other than `\` back to `/admin/se
 - `t:normalizePathWin` does the same after turning `\` into `/`. It also strips NTFS alternate data stream suffixes and trailing dots and spaces from each component.
 - `normalisePath` and `normalisePathWin` are accepted spellings of the same transformations.
 
-`REQUEST_FILENAME` is already decoded unless the URI has a malformed escape, so `t:urlDecode` before `t:normalizePath` is only needed for rules that must cover that case. Add `t:normalizePath` to every rule that anchors on a path:
+`REQUEST_FILENAME` is already decoded unless the URI has a malformed escape, so `t:urlDecode` before `t:normalizePath` is only needed for rules that must cover that case, or that guard an upstream which decodes a second time: `/%252e/admin/secret` reaches the rule as `/%2e/admin/secret`, and only `t:urlDecode,t:normalizePath` blocks it. Add `t:normalizePath` to every rule that anchors on a path:
 
 ```apache
 SecRule REQUEST_FILENAME "@streq /admin/secret" "id:2,phase:1,t:normalizePath,deny,status:403"
@@ -73,4 +73,4 @@ merge_slashes: true
 path_with_escaped_slashes_action: UNESCAPE_AND_REDIRECT
 ```
 
-`path_with_escaped_slashes_action` covers `%2F` and `%5C`. `UNESCAPE_AND_REDIRECT` redirects such a request to the unescaped path, `REJECT_REQUEST` answers with a 400. Keep `t:normalizePath` in the rules as well, because the rules can ship to deployments whose proxy you do not control.
+`path_with_escaped_slashes_action` covers `%2F` and `%5C`. `UNESCAPE_AND_REDIRECT` redirects such a request to the unescaped path, `REJECT_REQUEST` answers with a 400. Envoy rejects gRPC requests with these sequences under either action, with the gRPC status INTERNAL (13), because gRPC clients do not follow redirects. For gRPC listeners, use `REJECT_REQUEST`. Keep `t:normalizePath` in the rules as well, because the rules can ship to deployments whose proxy you do not control.

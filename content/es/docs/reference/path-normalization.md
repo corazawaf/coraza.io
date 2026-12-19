@@ -14,8 +14,8 @@ toc: true
 
 | Variable | Contenido |
 |----------|-----------|
-| `REQUEST_URI` | Ruta y query string tal como se recibieron, sin decodificar las secuencias `%XX`. Un destino en forma absoluta pierde el esquema y el host. |
-| `REQUEST_URI_RAW` | El destino de la solicitud literal, antes de cualquier análisis. |
+| `REQUEST_URI` | Ruta y query string tal como se recibieron, sin decodificar las secuencias `%XX`. Un destino en forma absoluta pierde el esquema y el host, y un `#` sin escapar antes de cualquier `?` descarta el fragmento. |
+| `REQUEST_URI_RAW` | El destino de la solicitud literal, antes de cualquier análisis. Sirve para las reglas que necesitan el fragmento. |
 | `REQUEST_FILENAME` | La ruta sin el query string. Se decodifican las secuencias `%XX` siempre que el URI se analice correctamente. Tras un escape mal formado como `%zz` queda como se recibió y se activa `URI_PARSE_ERROR`. Un `#` sin escapar también activa el indicador y descarta el fragmento, pero la ruta sí se decodifica. No se normaliza. |
 | `REQUEST_BASENAME` | La parte de `REQUEST_FILENAME` posterior a la última `/` o `\`, o la ruta completa si termina en una. |
 
@@ -47,7 +47,7 @@ Muchos servidores de aplicación resuelven a `/admin/secret` las variantes no ca
 - `t:normalizePathWin` hace lo mismo después de convertir `\` en `/`. Además elimina los sufijos de flujos de datos alternativos de NTFS y los puntos y espacios finales de cada componente.
 - `normalisePath` y `normalisePathWin` son variantes aceptadas de las mismas transformaciones.
 
-`REQUEST_FILENAME` ya llega decodificada salvo que el URI tenga un escape mal formado, así que `t:urlDecode` antes de `t:normalizePath` solo hace falta en las reglas que deban cubrir ese caso. Conviene añadir `t:normalizePath` a toda regla anclada a una ruta:
+`REQUEST_FILENAME` ya llega decodificada salvo que el URI tenga un escape mal formado, así que `t:urlDecode` antes de `t:normalizePath` solo hace falta en las reglas que deban cubrir ese caso, o que protejan un upstream que decodifica por segunda vez: `/%252e/admin/secret` llega a la regla como `/%2e/admin/secret` y solo `t:urlDecode,t:normalizePath` lo bloquea. Conviene añadir `t:normalizePath` a toda regla anclada a una ruta:
 
 ```apache
 SecRule REQUEST_FILENAME "@streq /admin/secret" "id:2,phase:1,t:normalizePath,deny,status:403"
@@ -73,4 +73,4 @@ merge_slashes: true
 path_with_escaped_slashes_action: UNESCAPE_AND_REDIRECT
 ```
 
-`path_with_escaped_slashes_action` cubre `%2F` y `%5C`. `UNESCAPE_AND_REDIRECT` redirige la solicitud a la ruta sin escapar y `REJECT_REQUEST` responde con un 400. Conviene mantener también `t:normalizePath` en las reglas, porque pueden desplegarse en entornos cuyo proxy no se controla.
+`path_with_escaped_slashes_action` cubre `%2F` y `%5C`. `UNESCAPE_AND_REDIRECT` redirige la solicitud a la ruta sin escapar y `REJECT_REQUEST` responde con un 400. Envoy rechaza las solicitudes gRPC con estas secuencias con cualquiera de las dos acciones, con el estado gRPC INTERNAL (13), porque los clientes gRPC no siguen redirecciones. En los listeners gRPC conviene usar `REJECT_REQUEST`. Conviene mantener también `t:normalizePath` en las reglas, porque pueden desplegarse en entornos cuyo proxy no se controla.
