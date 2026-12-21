@@ -40,7 +40,7 @@ These changes arrived in 3.8.2:
 
 ### Coming from 3.8.2
 
-- **`REQUEST_URI` is percent-decoded once** ([#1915](https://github.com/corazawaf/coraza/pull/1915)). Move rules that match encoded text (`@contains %2e%2e`, `@validateUrlEncoding`) to `REQUEST_URI_RAW`. Rules that apply `t:urlDecode` to `REQUEST_URI` now decode twice: drop the transformation, or move the rule to `REQUEST_URI_RAW`.
+- **`REQUEST_URI` is percent-decoded once** ([#1915](https://github.com/corazawaf/coraza/pull/1915)). Move rules that match encoded text (`@contains %2e%2e`, `@validateUrlEncoding`) to `REQUEST_URI_RAW`. `REQUEST_URI_RAW` is the target exactly as sent, so for an absolute-form target (`GET http://host/path`) it starts with the scheme and host, and a rule anchored at `^/` needs adjusting. Rules that apply `t:urlDecode` to `REQUEST_URI` now decode twice. Drop the transformation only if the rule doesn't rely on `+` becoming a space: the new decoding keeps `+` as sent. Otherwise move the rule to `REQUEST_URI_RAW` and keep `t:urlDecode`.
 - **`@rx` anchors `^` and `$` to the whole value** ([#1922](https://github.com/corazawaf/coraza/pull/1922)). Write `(?m)` in the pattern where you want per-line anchors, or build with the `coraza.rule.regex_multiline` tag to restore the old default.
 - **More multipart bodies get a 400 from rule 200003.** See [Multipart](#multipart-one-body-one-reading) below for the list.
 - **New rule 200016** in `coraza.conf-recommended` denies a quoted part `name` that contains a `filename=` parameter.
@@ -275,6 +275,8 @@ Expand an area for its full list:
 </details>
 
 ### Credits
+
+**A huge thank you to Ervin Hegedüs (@airween)** for the ModSecurity coordination and fixes behind these releases, and **to Juan Pablo Tosso (@jptosso)** for cutting the 3.8.2 release.
 
 Most of these were found with the Anthropic OSS Scanner (Claude). @fzipi filed and coordinated the scanner reports and developed the 3.9.0 security fixes. Thanks also to:
 

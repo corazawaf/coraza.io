@@ -40,7 +40,7 @@ Estos cambios llegaron con la 3.8.2:
 
 ### Si vienes de la 3.8.2
 
-- **`REQUEST_URI` se decodifica una vez** ([#1915](https://github.com/corazawaf/coraza/pull/1915)). Las reglas que buscan texto codificado (`@contains %2e%2e`, `@validateUrlEncoding`) deben pasar a `REQUEST_URI_RAW`. Las reglas que aplican `t:urlDecode` a `REQUEST_URI` ahora decodifican dos veces: quita la transformación o pasa la regla a `REQUEST_URI_RAW`.
+- **`REQUEST_URI` se decodifica una vez** ([#1915](https://github.com/corazawaf/coraza/pull/1915)). Las reglas que buscan texto codificado (`@contains %2e%2e`, `@validateUrlEncoding`) deben pasar a `REQUEST_URI_RAW`. `REQUEST_URI_RAW` es el target exactamente como se envió, así que con un target en forma absoluta (`GET http://host/path`) empieza por el esquema y el host, y una regla anclada en `^/` hay que ajustarla. Las reglas que aplican `t:urlDecode` a `REQUEST_URI` ahora decodifican dos veces. Quita la transformación solo si la regla no cuenta con que `+` se convierta en un espacio: la nueva decodificación deja `+` tal cual. Si no, pasa la regla a `REQUEST_URI_RAW` y mantén `t:urlDecode`.
 - **`@rx` ancla `^` y `$` al valor completo** ([#1922](https://github.com/corazawaf/coraza/pull/1922)). Escribe `(?m)` en el patrón donde quieras anclas por línea, o compila con la etiqueta `coraza.rule.regex_multiline` para recuperar el comportamiento anterior.
 - **Más cuerpos multipart reciben un 400 de la regla 200003.** La lista está más abajo, en [Multipart](#multipart-un-cuerpo-una-sola-lectura).
 - **Nueva regla 200016** en `coraza.conf-recommended`: rechaza un `name` entre comillas que contiene un parámetro `filename=`.
@@ -275,6 +275,8 @@ Despliega un área para ver su lista completa:
 </details>
 
 ### Créditos
+
+**Un enorme agradecimiento a Ervin Hegedüs (@airween)** por la coordinación con ModSecurity y las correcciones que hay detrás de estas versiones, y **a Juan Pablo Tosso (@jptosso)** por publicar la versión 3.8.2.
 
 La mayoría se encontraron con el Anthropic OSS Scanner (Claude). @fzipi registró y coordinó los reportes del scanner y desarrolló las correcciones de seguridad de la 3.9.0. Gracias también a:
 

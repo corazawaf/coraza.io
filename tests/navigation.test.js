@@ -177,6 +177,28 @@ describe('Language Switching', () => {
   });
 });
 
+describe('Blog', () => {
+  test.each([
+    ['English', '/blog/coraza-3.8.2-and-3.9.0-are-out/'],
+    ['Spanish', '/es/blog/ya-están-aquí-coraza-3.8.2-y-3.9.0/'],
+  ])('3.8.2 and 3.9.0 release post loads in %s and its advisory lists expand', async (_, path) => {
+    const page = await newPage();
+    const response = await page.goto(`${BASE_URL}${encodeURI(path)}`, { waitUntil: 'networkidle0' });
+    expect([200, 304]).toContain(response.status());
+
+    const details = await page.$$('article details');
+    expect(details.length).toBe(10);
+
+    const open = await page.evaluate(async () => {
+      const first = document.querySelector('article details');
+      first.querySelector('summary').click();
+      return first.open && first.querySelector('table') !== null;
+    });
+    expect(open).toBe(true);
+    await page.close();
+  });
+});
+
 describe('Theme Toggle', () => {
   test('theme toggle button exists and switches theme', async () => {
     const page = await newPage();
