@@ -1,5 +1,5 @@
 User-agent: *
 Disallow: /admin/
-{{- range site.Sites }}
+{{- range hugo.Sites }}
 Sitemap: {{ .Home.Permalink | safeURL }}sitemap.xml
 {{- end }}

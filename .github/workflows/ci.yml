@@ -41,8 +41,20 @@ jobs:
       - name: Setup Hugo
         uses: peaceiris/actions-hugo@2752ce1d29631191ea3f27c23495fa06139a5b78 # v3.2.1
         with:
-          hugo-version: '0.158.0'
+          hugo-version: '0.172.4'
           extended: true
+
+      - name: Install Dart Sass
+        env:
+          DART_SASS_VERSION: '1.109.0'
+          DART_SASS_SHA256: '0dfa237edc701f59aaaf2799a649ae7cf8f216b05b15fd52dc980fd2ab2910e8'
+        run: |
+          archive="${RUNNER_TEMP}/dart-sass.tar.gz"
+          curl -sfL -o "$archive" "https://github.com/sass/dart-sass/releases/download/${DART_SASS_VERSION}/dart-sass-${DART_SASS_VERSION}-linux-x64.tar.gz"
+          echo "${DART_SASS_SHA256}  ${archive}" | sha256sum -c -
+          mkdir -p "${HOME}/.local"
+          tar -C "${HOME}/.local" -xf "$archive"
+          echo "${HOME}/.local/dart-sass" >> "$GITHUB_PATH"
 
       - name: Install dependencies
         run: npm install

@@ -10,11 +10,11 @@
     "test": "jest --testPathPatterns=tests/ --testTimeout=30000"
   },
   "dependencies": {
-    "@thulite/doks-core": "^1.9.3",
+    "@thulite/doks-core": "^1.9.4",
     "@thulite/images": "^3.3.4",
     "@thulite/inline-svg": "^1.2.2",
-    "@thulite/seo": "^2.4.3",
-    "thulite": "^2.6.5"
+    "@thulite/seo": "^2.4.4",
+    "thulite": "^3.0.3"
   },
   "devDependencies": {
     "@fullhuman/postcss-purgecss": "8.0.0",

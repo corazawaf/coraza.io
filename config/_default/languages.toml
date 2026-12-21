@@ -1,9 +1,9 @@
 [en]
   contentDir = "content/en"
   disabled = false
-  languageCode = "en-US"
-  languageDirection = "ltr"
-  languageName = "English"
+  locale = "en-US"
+  direction = "ltr"
+  label = "English"
   weight = 10
   [en.params]
     footer = 'Powered by a lot of love ❤️ (and code) - By Juan Pablo Tosso and Coraza Contributors'
@@ -11,9 +11,9 @@
 [es]
   contentDir = "content/es"
   disabled = false
-  languageCode = "es"
-  languageDirection = "ltr"
-  languageName = "Español"
+  locale = "es"
+  direction = "ltr"
+  label = "Español"
   weight = 20
   [es.params]
     footer = 'Powered by a lot of love ❤️ (and code) - By Juan Pablo Tosso and Coraza Contributors'
