@@ -20,7 +20,7 @@ go get github.com/corazawaf/coraza/v3@v3.9.0
 ## Before you upgrade
 
 {{< callout context="warning" >}}
-**Two changes alter what existing rules match.** `REQUEST_URI` is now percent-decoded once, and `@rx` anchors `^` and `$` to the whole value instead of to each line. Custom rules that match encoded text in `REQUEST_URI`, or that rely on `^` and `$` matching at an inner line break, need checking. CRS passes its regression suite with both changes.
+**Several changes alter what existing rules match.** The two most likely to affect custom rules: `REQUEST_URI` is now percent-decoded once, and `@rx` anchors `^` and `$` to the whole value instead of to each line. Custom rules that match encoded text in `REQUEST_URI`, or that rely on `^` and `$` matching at an inner line break, need checking. The lists below have the rest. CRS passes its regression suite with both changes.
 {{< /callout >}}
 
 ### Coming from 3.8.1 or earlier
@@ -49,6 +49,8 @@ These changes arrived in 3.8.2:
 - **Uploaded-file collections** (`FILES`, `FILES_NAMES`, `FILES_SIZES`, `FILES_TMPNAMES`) are keyed by form field name, so keyed targets such as `FILES:upload` match. `FILES_SIZES` used to be keyed by file name: rules that key it on a file name need the field name instead.
 - **`SERVER_NAME`** is normalised: lower case, no port, no trailing dot. An IPv6 literal keeps its brackets.
 - **`FULL_REQUEST`** follows ModSecurity v2's layout: request line, a blank line, the headers, one blank line, then the body ([#1927](https://github.com/corazawaf/coraza/pull/1927)).
+- **Transformations decode more.** `t:base64Decode` decodes the whole value and skips bytes outside the alphabet. `t:base64DecodeExt` skips a stray `=` instead of stopping. `t:jsDecode` decodes `\a` as `a` and ignores leading zeros when it counts the digits of `\u{…}`. `t:htmlEntityDecode` reports a change when the decoded value has the same length, so `multiMatch` now sees it.
+- **The `|hex|` notation is decoded** in `@pmFromFile`, `@pmFromDataset` and `@strmatch` data, as it already was in `@pm`. Data files with a literal `|` around hex digits now match the decoded bytes.
 - **Audit log:** with `SecAuditEngine RelevantOnly`, a transaction marked by a matched `log` or `auditlog` rule is now logged whatever its status ([#1824](https://github.com/corazawaf/coraza/pull/1824)). This writes more records with CRS. The default parts are `ABCFHZ` ([#1859](https://github.com/corazawaf/coraza/pull/1859)).
 
 ---
@@ -90,6 +92,7 @@ The four high-severity advisories are all resource use: quadratic or per-match c
 | [GHSA-9833-hx75-8r3x](https://github.com/corazawaf/coraza/security/advisories/GHSA-9833-hx75-8r3x) | High | 3.0.0 – 3.8.1 | Multipart part name is lower-cased once per part header, giving quadratic CPU cost |
 | [GHSA-269p-8pf3-v476](https://github.com/corazawaf/coraza/security/advisories/GHSA-269p-8pf3-v476) | High | 3.0.0 – 3.8.1 | MatchVariable keeps one copy of a long variable key per matched value |
 | [GHSA-w2wg-wch9-gm79](https://github.com/corazawaf/coraza/security/advisories/GHSA-w2wg-wch9-gm79) | High | 3.0.0 – 3.8.1 | Setenv with a request value leaks C-heap memory on every match |
+
 Expand an area for its full list:
 
 <details>
@@ -273,9 +276,9 @@ Expand an area for its full list:
 
 ### Credits
 
-Most of these were found with the Anthropic OSS Scanner (Claude). @fzipi filed and coordinated the scanner reports and developed the 3.9.0 fixes. Thanks also to:
+Most of these were found with the Anthropic OSS Scanner (Claude). @fzipi filed and coordinated the scanner reports and developed the 3.9.0 security fixes. Thanks also to:
 
-- @M4tteoP, who reviewed the 3.9.0 fixes, found GHSA-4xj6-mv25-3f4c, and reported GHSA-7xrh-q7wf-g6rf and GHSA-m6g7-h3h5-f8m9.
+- @M4tteoP, who reviewed the 3.9.0 fixes, contributed the `REQUEST_URI` decoding ([#1915](https://github.com/corazawaf/coraza/pull/1915), [#1931](https://github.com/corazawaf/coraza/pull/1931)), found GHSA-4xj6-mv25-3f4c, and reported GHSA-7xrh-q7wf-g6rf and GHSA-m6g7-h3h5-f8m9.
 - @ThejasRajamoney, who reported GHSA-3v33-7v5w-rmcf, and @kylekkkk61, who reported GHSA-q5vr-wvcf-w8cg.
 - @JMak-Security and @yourpwnguy, who reported GHSA-5jw3-qm44-qcxx.
 - @WalTeR-RE, @mamgad and @aelmosalamy, who reported GHSA-gvqj-wf68-gqjj, and @shehab910 and @RanaEzzat, who developed its fix.

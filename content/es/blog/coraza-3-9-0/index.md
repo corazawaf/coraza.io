@@ -20,7 +20,7 @@ go get github.com/corazawaf/coraza/v3@v3.9.0
 ## Antes de actualizar
 
 {{< callout context="warning" >}}
-**Dos cambios alteran lo que encuentran las reglas existentes.** `REQUEST_URI` ahora se decodifica (percent-decoding) una vez, y `@rx` ancla `^` y `$` al valor completo en lugar de a cada línea. Revisa las reglas propias que buscan texto codificado en `REQUEST_URI` o que cuentan con que `^` y `$` coincidan en un salto de línea interior. CRS pasa su batería de pruebas de regresión con los dos cambios.
+**Varios cambios alteran lo que encuentran las reglas existentes.** Los dos que más probablemente afectan a las reglas propias: `REQUEST_URI` ahora se decodifica (percent-decoding) una vez, y `@rx` ancla `^` y `$` al valor completo en lugar de a cada línea. Revisa las reglas propias que buscan texto codificado en `REQUEST_URI` o que cuentan con que `^` y `$` coincidan en un salto de línea interior. Las listas de abajo recogen el resto. CRS pasa su batería de pruebas de regresión con los dos cambios.
 {{< /callout >}}
 
 ### Si vienes de la 3.8.1 o anteriores
@@ -49,6 +49,8 @@ Estos cambios llegaron con la 3.8.2:
 - **Las colecciones de ficheros subidos** (`FILES`, `FILES_NAMES`, `FILES_SIZES`, `FILES_TMPNAMES`) usan como clave el nombre del campo del formulario, así que los targets con clave, como `FILES:upload`, ahora coinciden. `FILES_SIZES` usaba antes como clave el nombre del fichero: las reglas que lo filtran por nombre de fichero deben usar el nombre del campo.
 - **`SERVER_NAME`** se normaliza: en minúsculas, sin puerto y sin punto final. Un literal IPv6 conserva los corchetes.
 - **`FULL_REQUEST`** sigue el formato de ModSecurity v2: la línea de la request, una línea en blanco, los headers, una línea en blanco y después el body ([#1927](https://github.com/corazawaf/coraza/pull/1927)).
+- **Las transformaciones decodifican más.** `t:base64Decode` decodifica el valor completo y se salta los bytes fuera del alfabeto. `t:base64DecodeExt` se salta un `=` suelto en lugar de detenerse. `t:jsDecode` decodifica `\a` como `a` e ignora los ceros a la izquierda al contar los dígitos de `\u{…}`. `t:htmlEntityDecode` indica un cambio cuando el valor decodificado tiene la misma longitud, así que `multiMatch` ahora lo ve.
+- **La notación `|hex|` se decodifica** en los datos de `@pmFromFile`, `@pmFromDataset` y `@strmatch`, como ya ocurría en `@pm`. Los ficheros de datos con un `|` literal alrededor de dígitos hexadecimales coinciden ahora con los bytes decodificados.
 - **Audit log:** con `SecAuditEngine RelevantOnly`, una transacción marcada por una regla `log` o `auditlog` que ha coincidido se registra ahora sea cual sea su estado ([#1824](https://github.com/corazawaf/coraza/pull/1824)). Con CRS esto genera más registros. Las partes por defecto son `ABCFHZ` ([#1859](https://github.com/corazawaf/coraza/pull/1859)).
 
 ---
@@ -90,6 +92,7 @@ Los cuatro avisos de severidad alta tienen que ver con el consumo de recursos: c
 | [GHSA-9833-hx75-8r3x](https://github.com/corazawaf/coraza/security/advisories/GHSA-9833-hx75-8r3x) | Alta | 3.0.0 – 3.8.1 | El nombre de una parte multipart se pasa a minúsculas una vez por cada header de la parte, con coste de CPU cuadrático |
 | [GHSA-269p-8pf3-v476](https://github.com/corazawaf/coraza/security/advisories/GHSA-269p-8pf3-v476) | Alta | 3.0.0 – 3.8.1 | MatchVariable guarda una copia de una clave de variable larga por cada valor que coincide |
 | [GHSA-w2wg-wch9-gm79](https://github.com/corazawaf/coraza/security/advisories/GHSA-w2wg-wch9-gm79) | Alta | 3.0.0 – 3.8.1 | setenv con un valor de la request pierde memoria del heap de C en cada coincidencia |
+
 Despliega un área para ver su lista completa:
 
 <details>
@@ -273,9 +276,9 @@ Despliega un área para ver su lista completa:
 
 ### Créditos
 
-La mayoría se encontraron con el Anthropic OSS Scanner (Claude). @fzipi registró y coordinó los reportes del scanner y desarrolló las correcciones de la 3.9.0. Gracias también a:
+La mayoría se encontraron con el Anthropic OSS Scanner (Claude). @fzipi registró y coordinó los reportes del scanner y desarrolló las correcciones de seguridad de la 3.9.0. Gracias también a:
 
-- @M4tteoP, que revisó las correcciones de la 3.9.0, encontró GHSA-4xj6-mv25-3f4c y reportó GHSA-7xrh-q7wf-g6rf y GHSA-m6g7-h3h5-f8m9.
+- @M4tteoP, que revisó las correcciones de la 3.9.0, aportó la decodificación de `REQUEST_URI` ([#1915](https://github.com/corazawaf/coraza/pull/1915), [#1931](https://github.com/corazawaf/coraza/pull/1931)), encontró GHSA-4xj6-mv25-3f4c y reportó GHSA-7xrh-q7wf-g6rf y GHSA-m6g7-h3h5-f8m9.
 - @ThejasRajamoney, que reportó GHSA-3v33-7v5w-rmcf, y @kylekkkk61, que reportó GHSA-q5vr-wvcf-w8cg.
 - @JMak-Security y @yourpwnguy, que reportaron GHSA-5jw3-qm44-qcxx.
 - @WalTeR-RE, @mamgad y @aelmosalamy, que reportaron GHSA-gvqj-wf68-gqjj, y @shehab910 y @RanaEzzat, que desarrollaron su corrección.
