@@ -2,7 +2,7 @@
 title: "Coraza 3.9.0 Is Out"
 description: "Eighteen security advisories, a percent-decoded REQUEST_URI, @rx anchors that match ModSecurity, a multipart parser that flags what other parsers read differently, and the behaviour changes to check before you upgrade."
 date: 2026-12-21
-draft: true
+draft: false
 images: []
 contributors: ["Felipe Zipitria"]
 ---

@@ -2,7 +2,7 @@
 title: "Ya está aquí Coraza 3.9.0"
 description: "Dieciocho avisos de seguridad, un REQUEST_URI decodificado, anclas de @rx que se comportan como en ModSecurity, un parser multipart que señala lo que otros parsers leen de otra forma y los cambios de comportamiento que conviene revisar antes de actualizar."
 date: 2026-12-21
-draft: true
+draft: false
 images: []
 contributors: ["Felipe Zipitria"]
 ---
