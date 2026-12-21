@@ -29,6 +29,7 @@ go get github.com/corazawaf/coraza/v3@v3.9.0
 - **New rule 200016** in `coraza.conf-recommended` denies a quoted part `name` that contains a `filename=` parameter.
 - **`SecUploadFileLimit 100`** is now set in `coraza.conf-recommended`, and it is enforced.
 - **`SecArgumentsLimit` covers more of the request body:** multipart parts that Go reads as fields, and XML values. A request body argument dropped by the limit also sets `REQBODY_ERROR` ([#1804](https://github.com/corazawaf/coraza/pull/1804)), so rule 200002 rejects it even in configurations without rules 200004 and 200005.
+- **Uploaded-file collections** (`FILES`, `FILES_NAMES`, `FILES_SIZES`, `FILES_TMPNAMES`) are keyed by form field name, so keyed targets such as `FILES:upload` match. `FILES_SIZES` used to be keyed by file name: rules that key it on a file name need the field name instead.
 - **`SERVER_NAME`** is normalised: lower case, no port, no trailing dot. An IPv6 literal keeps its brackets.
 - **`FULL_REQUEST`** follows ModSecurity v2's layout: request line, a blank line, the headers, one blank line, then the body ([#1927](https://github.com/corazawaf/coraza/pull/1927)).
 - **Audit log:** with `SecAuditEngine RelevantOnly`, a transaction marked by a matched `log` or `auditlog` rule is now logged whatever its status ([#1824](https://github.com/corazawaf/coraza/pull/1824)). This writes more records with CRS. The default parts are `ABCFHZ` ([#1859](https://github.com/corazawaf/coraza/pull/1859)).
@@ -89,7 +90,7 @@ A CONNECT target that names no host (`""`, `:`, `@`) sets `URI_PARSE_ERROR`, so 
 
 `@rx` used to compile every pattern as `(?sm)…`, so `^` and `$` matched at every line break. ModSecurity v2 compiles without multiline mode, and CRS writes `(?m)` where it wants per-line anchors. Since 3.8.2, the negated form `!@rx` already anchored to the whole value, so one pattern meant different things in `@rx` and `!@rx`.
 
-Patterns are now compiled as `(?s)…`. The README has announced this change since [#876](https://github.com/corazawaf/coraza/pull/876). The new `coraza.rule.regex_multiline` build tag restores the old behaviour. The old `coraza.rule.no_regex_multiline` tag is now the default and does nothing.
+Patterns are now compiled as `(?s)…`. Since [#876](https://github.com/corazawaf/coraza/pull/876), the README had announced this change for the next major version. It lands in 3.9.0 instead, because `@rx` and `!@rx` already anchored differently. The new `coraza.rule.regex_multiline` build tag restores the old behaviour. The old `coraza.rule.no_regex_multiline` tag is now the default and does nothing.
 
 ## Multipart: one body, one reading
 
@@ -97,14 +98,15 @@ Seven of the 18 advisories are in the multipart parser, and five of them share a
 
 3.9.0 keeps reading the body as Go does. Where another common parser would read it differently, Coraza now sets `MULTIPART_STRICT_ERROR` (and, for quoting, `MULTIPART_INVALID_QUOTING`), and rule 200003 rejects the request with 400. These cases are now flagged:
 
-- An unquoted boundary or parameter value with characters outside letters, digits and `+ _ - .`, such as `boundary=''AB` or `name=a{b}`.
+- An unquoted boundary with characters outside letters, digits, and `+ _ - .`, such as `boundary=''AB`.
+- An unquoted part `name`, `filename`, or `filename*` with `{`, `}`, or `*`, such as `name=a{b}`.
 - A boundary sent in RFC 2231 form (`boundary*0=`, `boundary*=`). Browsers never send one.
 - A backslash in a quoted part `name`.
 - A part named only by `filename*`, with no plain `filename`. Coraza now reads it as a form field, as PHP and python-multipart do.
 
 Rule 200016 is new and covers a related case: a quoted `name` that contains a `filename=` parameter, such as `name="a; filename=shell.php; "`. Parsers that split the header on `;` without honouring quotes see an upload there.
 
-Browsers and common HTTP client libraries don't produce any of these bodies. If a legitimate client is rejected after the upgrade, check the `MULTIPART_*` variables in the rule 200003 log line, and please open an issue.
+Browsers and common HTTP client libraries don't produce any of these bodies. The rule 200003 log line shows `MULTIPART_DUPLICATE_PART_HEADER`, `MULTIPART_INVALID_QUOTING`, and `MULTIPART_FILE_LIMIT_EXCEEDED`. Some of the cases above set only `MULTIPART_STRICT_ERROR`, so all three can read 0. If a legitimate client is rejected after the upgrade, please open an issue with the part headers it sent.
 
 ## Known limitations from 3.8, resolved
 

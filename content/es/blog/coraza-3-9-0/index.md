@@ -29,6 +29,7 @@ go get github.com/corazawaf/coraza/v3@v3.9.0
 - **Nueva regla 200016** en `coraza.conf-recommended`: rechaza un `name` entre comillas que contiene un parámetro `filename=`.
 - **`SecUploadFileLimit 100`** ya viene fijado en `coraza.conf-recommended`, y ahora se aplica.
 - **`SecArgumentsLimit` cubre más partes del cuerpo de la request:** las partes multipart que Go lee como campos y los valores XML. Un argumento del cuerpo descartado por el límite también activa `REQBODY_ERROR` ([#1804](https://github.com/corazawaf/coraza/pull/1804)), así que la regla 200002 lo rechaza incluso en configuraciones sin las reglas 200004 y 200005.
+- **Las colecciones de ficheros subidos** (`FILES`, `FILES_NAMES`, `FILES_SIZES`, `FILES_TMPNAMES`) usan como clave el nombre del campo del formulario, así que los targets con clave, como `FILES:upload`, ahora coinciden. `FILES_SIZES` usaba antes como clave el nombre del fichero: las reglas que lo filtran por nombre de fichero deben usar el nombre del campo.
 - **`SERVER_NAME`** se normaliza: en minúsculas, sin puerto y sin punto final. Un literal IPv6 conserva los corchetes.
 - **`FULL_REQUEST`** sigue el formato de ModSecurity v2: la línea de la request, una línea en blanco, los headers, una línea en blanco y después el body ([#1927](https://github.com/corazawaf/coraza/pull/1927)).
 - **Audit log:** con `SecAuditEngine RelevantOnly`, una transacción marcada por una regla `log` o `auditlog` que ha coincidido se registra ahora sea cual sea su estado ([#1824](https://github.com/corazawaf/coraza/pull/1824)). Con CRS esto genera más registros. Las partes por defecto son `ABCFHZ` ([#1859](https://github.com/corazawaf/coraza/pull/1859)).
@@ -89,7 +90,7 @@ Un target CONNECT que no nombra ningún host (`""`, `:`, `@`) activa `URI_PARSE_
 
 `@rx` compilaba todos los patrones como `(?sm)…`, así que `^` y `$` coincidían en cada salto de línea. ModSecurity v2 compila sin el modo multilínea, y CRS escribe `(?m)` donde quiere anclas por línea. Desde la 3.8.2, la forma negada `!@rx` ya anclaba al valor completo, así que un mismo patrón significaba cosas distintas en `@rx` y en `!@rx`.
 
-Ahora los patrones se compilan como `(?s)…`. El README anunciaba este cambio desde [#876](https://github.com/corazawaf/coraza/pull/876). La nueva etiqueta de compilación `coraza.rule.regex_multiline` recupera el comportamiento anterior. La antigua etiqueta `coraza.rule.no_regex_multiline` pasa a ser el comportamiento por defecto y ya no tiene efecto.
+Ahora los patrones se compilan como `(?s)…`. Desde [#876](https://github.com/corazawaf/coraza/pull/876), el README anunciaba este cambio para la próxima versión mayor. Llega antes, en la 3.9.0, porque `@rx` y `!@rx` ya anclaban de forma distinta. La nueva etiqueta de compilación `coraza.rule.regex_multiline` recupera el comportamiento anterior. La antigua etiqueta `coraza.rule.no_regex_multiline` pasa a ser el comportamiento por defecto y ya no tiene efecto.
 
 ## Multipart: un cuerpo, una sola lectura
 
@@ -97,14 +98,15 @@ Siete de los 18 avisos están en el parser multipart, y cinco de ellos tienen la
 
 La 3.9.0 sigue leyendo el cuerpo como lo hace Go. Cuando otro parser habitual lo leería de otra forma, Coraza activa ahora `MULTIPART_STRICT_ERROR` (y, en los problemas de comillas, `MULTIPART_INVALID_QUOTING`), y la regla 200003 rechaza la request con un 400. Estos casos se señalan ahora:
 
-- Un boundary o un valor de parámetro sin comillas con caracteres que no son letras, dígitos ni `+ _ - .`, como `boundary=''AB` o `name=a{b}`.
+- Un boundary sin comillas con caracteres que no son letras, dígitos ni `+ _ - .`, como `boundary=''AB`.
+- Un `name`, `filename` o `filename*` de una parte, sin comillas, que contiene `{`, `}` o `*`, como `name=a{b}`.
 - Un boundary enviado en la forma de RFC 2231 (`boundary*0=`, `boundary*=`). Los navegadores nunca lo envían así.
 - Una barra invertida en un `name` entre comillas.
 - Una parte nombrada solo con `filename*`, sin `filename` normal. Coraza la lee ahora como campo de formulario, igual que PHP y python-multipart.
 
 La regla 200016 es nueva y cubre un caso relacionado: un `name` entre comillas que contiene un parámetro `filename=`, como `name="a; filename=shell.php; "`. Los parsers que parten el header por `;` sin respetar las comillas ven ahí una subida de fichero.
 
-Ni los navegadores ni las librerías cliente HTTP habituales generan estos cuerpos. Si tras actualizar se rechaza a un cliente legítimo, revisa las variables `MULTIPART_*` en la línea de log de la regla 200003 y abre un issue.
+Ni los navegadores ni las librerías cliente HTTP habituales generan estos cuerpos. La línea de log de la regla 200003 muestra `MULTIPART_DUPLICATE_PART_HEADER`, `MULTIPART_INVALID_QUOTING` y `MULTIPART_FILE_LIMIT_EXCEEDED`. Algunos de los casos anteriores solo activan `MULTIPART_STRICT_ERROR`, así que las tres pueden valer 0. Si tras actualizar se rechaza a un cliente legítimo, abre un issue con los headers de las partes que envió.
 
 ## Limitaciones conocidas de la 3.8, resueltas
 
