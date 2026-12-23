@@ -6,8 +6,10 @@ Built with [Hugo](https://gohugo.io/) and [Doks v2](https://getdoks.org/) (Thuli
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) >= 20
+- [Node.js](https://nodejs.org/) 22 (22.18 or later) or 24.11 or later (CI uses 24)
 - [Go](https://golang.org/) >= 1.24 (for content generators)
+- [Hugo](https://gohugo.io/installation/) extended >= 0.172 (CI uses 0.172.4)
+- [Dart Sass](https://github.com/sass/dart-sass/releases) 1.x, the standalone `sass` binary, on your `PATH` (CI uses 1.109.0). Dart Sass 2.x cannot compile Bootstrap 5.3's SCSS, and Homebrew's `sass` formula now installs 2.x, so download a 1.x release instead. The npm `sass` package does not work with Hugo.
 
 ## Development
 

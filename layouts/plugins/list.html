@@ -5,7 +5,7 @@
     {{ with .Params.lead }}<p class="lead">{{ . | safeHTML }}</p>{{ end }}
     {{ .Content }}
     <div class="row row-cols-1 row-cols-md-2 g-4 mt-3">
-      {{ range $.Site.Data.plugins }}
+      {{ range hugo.Data.plugins }}
       {{ partial "card-item.html" (dict "title" .title "lead" .lead "author" .author "official" .official "repo" .repo "compatibility" .compatibility "license" .license "logo" .logo "show_logo" false) }}
       {{ end }}
     </div>

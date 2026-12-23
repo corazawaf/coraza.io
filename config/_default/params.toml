@@ -15,7 +15,10 @@ mainSections = ["docs"]
 [doks]
   # Multilingual
   multilingualMode = true
-  showMissingLanguages = true
+  # false: doks-core 1.9.4 lists missing languages with site.Languages, which
+  # Hugo 0.156.0 removed. Every page is translated (tools/i18ncheck), so the
+  # language menu is the same either way.
+  showMissingLanguages = false
 
   # Color mode
   colorMode = "auto"

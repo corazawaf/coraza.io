@@ -24,7 +24,7 @@
 [[mounts]]
   source = "node_modules/@thulite/doks-core/layouts"
   target = "layouts"
-  excludeFiles = ["home.html"]
+  files = ['! home.html']
 
 [[mounts]]
   source = "node_modules/@thulite/doks-core/layouts/_shortcodes"
