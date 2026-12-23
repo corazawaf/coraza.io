@@ -70,3 +70,7 @@ func initCoraza() {
 ## Configuration
 
 Please check [https://coreruleset.org/docs/deployment/install/](https://coreruleset.org/docs/deployment/install/) for configuration examples.
+
+## Custom rules
+
+Coraza does not normalise the request path, so a custom rule that anchors on a path next to CRS needs `t:normalizePath`. See [Path Normalisation]({{< relref "/docs/reference/path-normalization" >}}).
