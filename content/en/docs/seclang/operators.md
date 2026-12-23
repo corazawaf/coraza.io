@@ -3,7 +3,7 @@ title: "Operators"
 description: "Complete reference for all operators available in Coraza WAF SecLang rules, used to match variables against patterns, ranges, and conditions."
 lead: "This section documents the operators currently available in Coraza."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-03-23T20:12:27+01:00"
+lastmod: "2026-12-23T01:18:12-03:00"
 draft: false
 images: []
 weight: 100
@@ -153,7 +153,8 @@ SecRule ARGS:count "@gt 100" "id:159,deny"
 
 **Description:** Executes an external program for every variable in the target list. Useful for integrating
 external validation tools (virus scanners, content analyzers, etc.). The program receives
-the variable value as a command-line argument and has a 10-second timeout.
+the variable value as a command-line argument and has a 10-second timeout,
+which also ends the processes the program started (where the system supports it).
 
 
 **Example:**
@@ -240,7 +241,7 @@ SecRule REQUEST_URI "@noMatch" "id:206,pass,setvar:tx.test=1"
 ## pm
 
 **Description:** Performs case-insensitive pattern matching using the Aho-Corasick algorithm for efficient
-multi-pattern searching. Matches space-separated keywords or patterns provided as arguments.
+multi-pattern searching. Matches keywords separated by white space or patterns provided as arguments.
 
 
 **Example:**
@@ -287,14 +288,26 @@ SecRule REQUEST_URI "@restpath /api/v1/users/{userId}/posts/{postId}" "id:201,pa
 # Validate extracted path parameter
 SecRule ARGS_PATH:userId "@rx ^[0-9]+$" "id:202,deny,msg:'Invalid user ID format'"
 ```
+A placeholder ends at "?" in REQUEST_URI, where it starts the query string, but not in
+REQUEST_FILENAME, which holds the decoded path only.
 
 
 
 ## rx
 
 **Description:** Performs regular expression pattern matching using RE2 syntax. This is the default operator
-if no @ prefix is specified. Supports capturing groups (up to 9) for use in rule actions.
+if no @ prefix is specified. Supports capturing groups (up to 9, stored in TX:1 to TX:9) for use in rule actions.
 By default enables dotall mode (?s) where . matches newlines for compatibility with ModSecurity.
+^ and $ match only at the start and end of the value, as in ModSecurity v2; a pattern that
+needs them to match at each line break writes (?m) itself. A build with the
+coraza.rule.regex_multiline tag compiles every pattern in multiline mode instead, which was
+the default before v3.9.0 (see ADR-0076).
+The pattern runs on UTF-8 characters, so . and negated classes count a multi-byte
+sequence once. For a pattern that counts characters this way and names no non-ASCII
+character, a value with non-ASCII bytes that does not match is tried once more with every
+byte as one character, so a rule cannot be evaded by padding with multi-byte sequences.
+A negated rule (!@rx) still sees the character match. A byte escape such as [\x00-\xff]
+matches bytes only.
 
 
 **Example:**
@@ -401,9 +414,14 @@ SecRule ARGS:nid "!@validateNid cl ^[0-9]{7,8}-[0-9Kk]$" "id:196,deny,msg:'Inval
 
 ## validateSchema
 
-**Description:** Validates JSON request or response bodies against a JSON Schema specification.
-Automatically retrieves JSON data from TX variables (json_request_body or json_response_body)
-based on the current phase. Returns true if validation fails (schema violation).
+**Description:** Validates the value of the rule's variable as JSON against a JSON Schema specification.
+Only when that value is empty does it fall back to the JSON body kept in TX
+(json_response_body from phase 4, else json_request_body from phase 2).
+Returns true if validation fails (schema violation).
+Numbers are compared as 64-bit floats. A number from 2^53 up that rounds to the same
+float as a number written in the schema, without being equal to it, is a violation, so
+neighbours of an enum, const or bound value cannot pass for it. multipleOf still sees
+the rounded value.
 
 
 **Example:**

@@ -3,7 +3,7 @@ title: "Operadores"
 description: "Referencia completa de los operadores de SecLang disponibles en Coraza WAF para hacer coincidir variables con patrones, rangos y condiciones."
 lead: "Esta sección documenta los operadores disponibles actualmente en Coraza."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-03-13T20:20:14+01:00"
+lastmod: "2026-12-23T01:18:12-03:00"
 draft: false
 images: []
 weight: 100
@@ -153,7 +153,8 @@ SecRule ARGS:count "@gt 100" "id:159,deny"
 
 **Descripción:** Ejecuta un programa externo para cada variable en la lista de destinos. Útil para integrar
 herramientas de validación externas (escáneres de virus, analizadores de contenido, etc.). El programa recibe
-el valor de la variable como argumento de línea de comandos y tiene un tiempo de espera de 10 segundos.
+el valor de la variable como argumento de línea de comandos y tiene un tiempo de espera de 10 segundos,
+que también termina los procesos que haya iniciado el programa (si el sistema lo permite).
 
 
 **Ejemplo:**
@@ -240,7 +241,7 @@ SecRule REQUEST_URI "@noMatch" "id:206,pass,setvar:tx.test=1"
 ## pm
 
 **Descripción:** Realiza coincidencia de patrones sin distinción de mayúsculas utilizando el algoritmo Aho-Corasick para una
-búsqueda eficiente de múltiples patrones. Coincide con palabras clave o patrones separados por espacios proporcionados como argumentos.
+búsqueda eficiente de múltiples patrones. Coincide con palabras clave separadas por espacios en blanco o con patrones proporcionados como argumentos.
 
 
 **Ejemplo:**
@@ -286,14 +287,26 @@ SecRule REQUEST_URI "@restpath /api/v1/users/{userId}/posts/{postId}" "id:201,pa
 # Validate extracted path parameter
 SecRule ARGS_PATH:userId "@rx ^[0-9]+$" "id:202,deny,msg:'Invalid user ID format'"
 ```
+En REQUEST_URI, un marcador de posición termina en "?", donde empieza la query string, pero no en
+REQUEST_FILENAME, que contiene solo la ruta decodificada.
 
 
 
 ## rx
 
 **Descripción:** Realiza coincidencia de patrones de expresión regular utilizando la sintaxis RE2. Este es el operador por defecto
-si no se especifica el prefijo @. Admite grupos de captura (hasta 9) para su uso en acciones de regla.
+si no se especifica el prefijo @. Admite grupos de captura (hasta 9, almacenados de TX:1 a TX:9) para su uso en acciones de regla.
 Por defecto habilita el modo dotall (?s) donde . coincide con saltos de línea para compatibilidad con ModSecurity.
+^ y $ solo coinciden al principio y al final del valor, como en ModSecurity v2; un patrón que
+necesite que coincidan en cada salto de línea debe incluir (?m) por sí mismo. Una compilación con la etiqueta
+coraza.rule.regex_multiline compila todos los patrones en modo multilínea, que era
+el comportamiento por defecto antes de v3.9.0 (véase ADR-0076).
+El patrón opera sobre caracteres UTF-8, así que . y las clases negadas cuentan una secuencia
+multibyte como un solo carácter. Si un patrón cuenta caracteres de esta forma y no nombra ningún carácter
+no ASCII, un valor con bytes no ASCII que no coincide se prueba una vez más tratando cada
+byte como un carácter, de modo que no se puede evadir una regla rellenando con secuencias multibyte.
+Una regla negada (!@rx) sigue viendo la coincidencia por caracteres. Un escape de byte como [\x00-\xff]
+solo coincide con bytes.
 
 
 **Ejemplo:**
@@ -382,9 +395,14 @@ SecRule ARGS:nid "!@validateNid cl ^[0-9]{7,8}-[0-9Kk]$" "id:196,deny,msg:'Inval
 
 ## validateSchema
 
-**Descripción:** Valida los cuerpos de solicitud o respuesta JSON contra una especificación de JSON Schema.
-Obtiene automáticamente los datos JSON de las variables TX (json_request_body o json_response_body)
-según la fase actual. Devuelve verdadero si la validación falla (violación del esquema).
+**Descripción:** Valida como JSON el valor de la variable de la regla contra una especificación de JSON Schema.
+Solo cuando ese valor está vacío recurre al cuerpo JSON guardado en TX
+(json_response_body a partir de la fase 4; si no, json_request_body a partir de la fase 2).
+Devuelve verdadero si la validación falla (violación del esquema).
+Los números se comparan como floats de 64 bits. Un número a partir de 2^53 que se redondea al mismo
+float que un número escrito en el esquema, sin ser igual a él, es una violación, de modo que
+los valores vecinos de un enum, un const o un límite no pueden hacerse pasar por él. multipleOf sigue viendo
+el valor redondeado.
 
 
 **Ejemplo:**

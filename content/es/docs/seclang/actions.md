@@ -3,7 +3,7 @@ title: "Acciones"
 description: "Referencia completa de las acciones de SecLang disponibles en Coraza WAF para definir respuestas a reglas: bloqueo, permitir, registrar y redirigir."
 lead: "La acción de una regla define cómo gestionar las solicitudes HTTP que han coincidido con una o más condiciones de regla."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-10-15T17:34:20+02:00"
+lastmod: "2026-12-23T01:18:11-03:00"
 draft: false
 images: []
 weight: 100
@@ -138,6 +138,7 @@ SecRuleUpdateActionById 1 "block"
 Cuando se utiliza junto con el operador de expresión regular `@rx`,
 `capture` crea una copia de la expresión regular y la coloca en la colección de variables de transacción.
 Se copiarán hasta 10 capturas en una coincidencia de patrón exitosa, cada una con un nombre que consiste en un dígito del 0 al 9.
+Antes de una coincidencia exitosa las variables no existen, así que `&TX:1` vale 0.
 La variable `TX.0` siempre contiene el área completa que la expresión regular ha coincidido.
 Todas las demás variables contienen los valores capturados, en el orden en que aparecen los paréntesis de captura en la expresión regular.
 
@@ -196,6 +197,7 @@ Si una de las reglas encadenadas es negativa, toda la cadena de reglas no coinci
 **Descripción**: Cambia la configuración de Coraza de forma transitoria, por transacción.
 Cualquier cambio realizado con esta acción afectará únicamente a la transacción en la que se ejecuta la acción.
 La configuración por defecto, así como las demás transacciones que se ejecuten en paralelo, no se verán afectadas.
+Se admiten las siguientes opciones de configuración:
 - `auditEngine`
 - `auditLogParts`
 - `debugLogLevel`
@@ -214,7 +216,16 @@ La configuración por defecto, así como las demás transacciones que se ejecute
 - `ruleRemoveTargetByTag`
 - `hashEngine` (**No soportado en Coraza (TBI)**)
 - `hashEnforcement` (**No soportado en Coraza (TBI)**)
- 1. Con las opciones `ruleRemoveTargetById`, `ruleRemoveTargetByMsg` y `ruleRemoveTargetByTag`, los usuarios no necesitan usar el carácter ! antes de la lista de destinos.
+Algunas notas sobre las opciones:
+ 1. Las opciones `ruleRemoveTargetById`, `ruleRemoveTargetByMsg` y `ruleRemoveTargetByTag` aceptan la clave de una colección de dos formas:
+    - **Cadena exacta**: `ARGS:user` elimina solo la variable cuyo nombre es exactamente `user`.
+    - **Clave vacía**: `ARGS:` (con los dos puntos) elimina solo la variable cuyo nombre está vacío; `ARGS` sin los dos puntos elimina la colección entera.
+    - **Expresión regular** (delimitada por `/`): `ARGS:/^json\.\d+\.field$/` elimina todas las variables cuyo
+    nombre coincide con el patrón. La `/` de cierre no debe ir precedida de un número impar de barras invertidas
+    (por ejemplo, `/foo\/` se trata como la cadena literal `/foo\/`, no como una expresión regular). Se rechaza el patrón vacío (`//`).
+    Las claves se comparan igual que las compara la colección: sin distinguir mayúsculas de minúsculas, salvo las claves de ARGS
+    cuando se compila con la etiqueta de claves de argumentos sensibles a mayúsculas.
+    No es necesario usar el carácter `!` antes de la lista de destinos.
  2. Las opciones `ruleRemoveById`, `ruleRemoveByMsg` y `ruleRemoveByTag` eliminan reglas en tiempo de ejecución, solo para la transacción en curso,
     y deben especificarse antes de la regla que deshabilitan.
  3. La opción `requestBodyProcessor` le permite configurar el procesador del cuerpo de la solicitud.
@@ -227,6 +238,12 @@ La configuración por defecto, así como las demás transacciones que se ejecute
     Estas variables deben inspeccionarse en la fase `REQUEST_BODY` y tomar las acciones apropiadas.
  4. La opción `forceRequestBodyVariable` le permite configurar la variable `REQUEST_BODY` para que se establezca cuando no hay un procesador del cuerpo de la solicitud configurado.
     Esto permite la inspección de cuerpos de solicitud de tipos desconocidos.
+ 5. La opción `ruleEngine` cambia el modo del motor durante el resto de la transacción, y `ctl:ruleEngine=Off` es definitivo:
+    una vez ejecutada la regla que lo establece, no se evalúa ninguna otra regla ni eslabón de cadena en ninguna fase, incluida la fase de logging.
+    Por tanto, un `ctl:ruleEngine=On` o `=DetectionOnly` en una regla posterior nunca se ejecuta, y una regla que deba ejecutarse igualmente tiene que ir antes del `Off`.
+    Las acciones de una misma regla se siguen ejecutando en orden, como en ModSecurity v2: una regla que incluye `ctl:ruleEngine=Off` y después otro `ctl:ruleEngine` termina con el segundo modo.
+    Cuando lo establece un eslabón de una cadena que no es el último, el `Off` se aplica en cuanto ese eslabón coincide, y la cadena se detiene ahí sin coincidir:
+    coloque el `ctl` en el último eslabón para que afecte a la cadena completa. El registro de auditoría se escribe igualmente.
 
 **Grupo de acción**: No disruptiva
 
@@ -272,6 +289,7 @@ Inicia un cierre inmediato de la conexión TCP enviando un paquete FIN.
 Esta acción es extremadamente útil al responder a ataques de fuerza bruta y de denegación de servicio,
 en los que puede querer minimizar el ancho de banda de red y los datos devueltos al cliente.
 Esta acción provoca que aparezca un mensaje de error en el registro `(9)Bad file descriptor: core_output_filter: writing data to the network`
+Si no se usa la acción status, el estado de la interrupción es 403 por defecto, igual que con deny.
 
 **Grupo de acción**: Disruptiva
 
@@ -385,7 +403,9 @@ SecAction "phase:1,id:116,nolog,pass,initcol:ip=%{REMOTE_ADDR}"
 
 ## log
 
-**Descripción**: Indica que una coincidencia exitosa de la regla necesita ser registrada.
+**Descripción**: Escribe una coincidencia exitosa de la regla en el registro de errores. No decide si la
+coincidencia marca la transacción para el registro de auditoría: solo lo deciden `auditlog`, `noauditlog` y `nolog`,
+y una regla sin ninguna de ellas la marca.
 
 **Grupo de acción**: No disruptiva
 
@@ -396,7 +416,7 @@ SecAction "phase:1,id:116,nolog,pass,initcol:ip=%{REMOTE_ADDR}"
 
 
 ```seclang
-# log matches from the error log file to the Coraza audit log.
+# Write the match to the error log.
 SecAction "phase:1,id:117,pass,initcol:ip=%{REMOTE_ADDR},log"
 ```
 
@@ -491,6 +511,8 @@ Si está establecido en `RelevantOnly`, puede controlar el registro con la acci�
 La acción `noauditlog` afecta solo a la regla actual. Si previene el registro de auditoría en una sola regla,
 una coincidencia en otra regla seguirá causando que se produzca el registro de auditoría.
 Si desea prevenir que se produzca el registro de auditoría, independientemente de si alguna regla coincide, use `ctl:auditEngine=Off`.
+Una regla con `log` y `noauditlog` sigue apareciendo en un registro de auditoría que se escriba por otro
+motivo, como la coincidencia de otra regla o un estado relevante.
 
 **Grupo de acción**: No disruptiva
 
@@ -509,7 +531,8 @@ SecRule REQUEST_HEADERS:User-Agent "@streq Test" "allow,noauditlog,id:120"
 ## nolog
 
 **Descripción**: Evita que las coincidencias de reglas aparezcan tanto en los registros de error como en los de auditoría.
-Aunque nolog implica noauditlog, puede anular lo anterior usando `nolog,auditlog`.
+`nolog` implica `noauditlog` salvo que la misma lista de acciones incluya también `auditlog`, en cualquier
+orden: tanto `nolog,auditlog` como `auditlog,nolog` envían la coincidencia solo al registro de auditoría.
 
 **Grupo de acción**: No disruptiva
 
@@ -622,6 +645,9 @@ y aún pueda proporcionar alguna indicación sobre los cambios en la regla.
 ## setenv
 
 **Descripción**: Crea, elimina y actualiza variables de entorno que pueden ser accedidas por la implementación.
+El valor se guarda en la colección ENV de la transacción; el entorno del proceso no se modifica.
+Un byte NUL en el valor se conserva tal cual en la colección y se escapa como los cuatro caracteres \x00
+al exportarlo a un proceso externo (véase @inspectFile).
 > En una regla encadenada, la acción se ejecutará cuando una regla individual coincida (no toda la cadena).
 
 **Grupo de acción**: No disruptiva
@@ -739,6 +765,9 @@ SecRule &REQUEST_HEADERS:Accept "@eq 0" "phase:1,id:142,deny,msg:'Request Missin
 **Descripción**: La acción `skipAfter` es similar a `skip`; salta una o más reglas (o reglas encadenadas) en caso de coincidencia exitosa,
 **y reanuda la ejecución de reglas con la primera regla que sigue a la regla (o marcador creado por SecMarker) con el ID proporcionado.
 La acción `skipAfter` solo funciona dentro de la fase de procesamiento actual y no necesariamente en el orden en que aparecen las reglas en el archivo de configuración.
+Una regla eliminada al cargar la configuración (`SecRuleRemoveById`, `SecRuleRemoveByTag`, `SecRuleRemoveByMsg`) sigue siendo un destino válido:
+la ejecución se reanuda donde estaba la regla. Un destino que nunca se cargó no se encuentra, y se salta el resto de la fase:
+un marcador que no está definido, o una regla descartada por un error de compilación con `SecIgnoreRuleCompilationErrors On`.
 
 **Grupo de acción**: Flujo
 
