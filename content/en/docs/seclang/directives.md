@@ -3,7 +3,7 @@ title: "Directives"
 description: "Complete reference for all Coraza WAF SecLang directives used to configure the engine, load rules, and control request and response inspection."
 lead: "The following section outlines all of the Coraza directives."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-10-15T17:34:19+02:00"
+lastmod: "2026-12-23T01:18:11-03:00"
 draft: false
 images: []
 weight: 10
@@ -53,11 +53,27 @@ SecAction "id:100,nolog,phase:1,initcol:RESOURCE=%{REQUEST_FILENAME}"
 
 **Default:** `1000`
 
-The query string (ARGS_GET), the path (ARGS_PATH), and urlencoded or JSON request
-bodies (ARGS_POST) are each counted separately; JSON response bodies (RESPONSE_ARGS)
-use the same limit. Arguments beyond the limit are dropped and ARGUMENTS_LIMIT_REACHED
+The query string (ARGS_GET), the path (ARGS_PATH), and urlencoded, multipart or JSON
+request bodies (ARGS_POST) are each counted separately; JSON response bodies (RESPONSE_ARGS)
+use the same limit, and so do XML request bodies (XML), whose attribute values and text
+values share one count. Arguments beyond the limit are dropped and ARGUMENTS_LIMIT_REACHED
 is set to 1, so a rule can reject the request (see rules 200004 and 200005 in
-coraza.conf-recommended). The value must be greater than 0.
+coraza.conf-recommended) or the parsed response (rule 200012). A dropped request body
+argument also sets REQBODY_ERROR to 1 and adds "SecArgumentsLimit exceeded" to
+REQBODY_ERROR_MSG, prefixed with the active body processor, if any
+("JSON: SecArgumentsLimit exceeded"), so rule 200002 can reject the request in
+configurations that predate rules 200004/200005. The value must be greater than 0.
+The @validateSchema operator also refuses JSON documents with more values than this
+limit.
+
+**Note:** ModSecurity v2 sets REQBODY_ERROR for every request-argument origin. Coraza
+sets it for request-body arguments only; query and path overflows set only
+ARGUMENTS_LIMIT_REACHED.
+
+**Note:** ModSecurity does not apply the limit to the XML collection, only to the
+arguments built from an XML body when SecParseXmlIntoArgs is enabled. Coraza
+applies it to the XML collection, and stops reading the body at that point
+(see ADR-0084).
 
 **Example:**
 ```seclang
@@ -119,10 +135,9 @@ or for the directory.
 
 **Syntax:** `SecAuditLogDirMode octal_mode|"default"`
 
-**Default:** `0600`
+**Default:** `0700`
 
-The default mode for new audit log directories (0600) only grants read/write access
-to the owner.
+The default mode for new audit log directories (0700) only grants access to the owner.
 
 **Example:**
 ```seclang
@@ -176,7 +191,8 @@ Available audit log parts:
 - A: Audit log header (mandatory).
 - B: Request headers.
 - C: Request body (present only if the request body exists and Coraza is configured
-to intercept it. This would require [`SecRequestBodyAccess`](#secrequestbodyaccess) to be set to on).
+to intercept it. This would require [`SecRequestBodyAccess`](#secrequestbodyaccess) to be set to on). A body larger
+than [`SecRequestBodyInMemoryLimit`](#secrequestbodyinmemorylimit) is cut to that many bytes, followed by `... (N bytes omitted)`.
 - D: Reserved for intermediary response headers; not implemented yet.
 - E: Intermediary response body (present only if Coraza is configured to intercept
 response bodies, and if the audit log engine is configured to record it. Intercepting
@@ -208,7 +224,7 @@ expression.
 
 **Example:**
 ```seclang
-SecAuditLogRelevantStatus "^(?:5|40[1235])"
+SecAuditLogRelevantStatus "^(?:5|4(?:0[0-35-9]|[1-9][0-9]))"
 ```
 This example would log all 5xx and 4xx level status codes,
 except for 404s. Although you could achieve the same effect with a rule in phase 5,
@@ -252,6 +268,8 @@ The possible values are:
   - HTTPS : Audit log entries will be sent to the target URL, specified by SecAuditLog.
   - Syslog : Audit log entries will be sent to the syslog server, specified by SecAuditLog
     in one of formats: "ADDRESS:PORT" (TCP), "udp://ADDRESS:PORT", or "unixgram:///var/run/syslog".
+    An entry larger than a datagram transport accepts is sent as several consecutive messages,
+    each starting with `[coraza audit log tx_id="ID" part N/M]`.
 
 **Example:**
 ```seclang
@@ -407,9 +425,9 @@ SecDebugLogLevel 3
 
 **Description:** Defines the default list of actions, which will be inherited by the rules in the same configuration context.
 
-**Syntax:** `SecDefaultAction "phase:2,log,auditlog,deny,status:403,tag:'SLA 24/7'"`
+**Syntax:** `SecDefaultAction "phase:2,log,auditlog,deny,status:403"`
 
-**Default:** `phase:2,log,auditlog,pass`
+**Default:** `log,auditlog,pass in every phase without its own SecDefaultAction`
 
 Every rule following a previous [`SecDefaultAction`](#secdefaultaction) directive in the same configuration
 context will inherit its settings unless more specific actions are used.
@@ -420,6 +438,9 @@ Rulesets like OWASP Core Ruleset uses this to define operation modes:
 a phase 3 rule to be disrupted if the thread score is high.
 - You can set the default disruptive action to deny and each risky rule will interrupt
 the connection.
+
+A phase without a [`SecDefaultAction`](#secdefaultaction) uses `log,auditlog,pass`, so rules in any phase are
+logged unless they say `nolog` or `noauditlog`. A [`SecDefaultAction`](#secdefaultaction) replaces it for its phase only.
 
 Important: Every [`SecDefaultAction`](#secdefaultaction) directive must specify a disruptive action and a processing
 phase and cannot contain metadata actions.
@@ -537,7 +558,7 @@ SecHashParam "hmac"
 
 ## SecIgnoreRuleCompilationErrors
 
-**Description:** Continues loading a rule set when a rule fails to compile, instead of aborting. Enabling it logs a warning: a faulty rule that does not load cannot protect anything, so this is a migration aid rather than a setting to run with.
+**Description:** Continues loading a rule set when a rule fails to compile, instead of aborting. Enabling it logs a warning: a faulty rule that does not load cannot protect anything, so this is a migration aid rather than a setting to run with. When a SecRule that is a link of a chain fails, the whole chain is dropped. A rule or chain dropped this way was never loaded and leaves nothing in its place: a `skipAfter` that names its id finds no target and skips the rest of the phase, as it does for a marker that is not defined. This differs from a rule removed with [`SecRuleRemoveById`](#secruleremovebyid), [`SecRuleRemoveByTag`](#secruleremovebytag) or [`SecRuleRemoveByMsg`](#secruleremovebymsg), which stays the place where the skip ends.
 
 **Syntax:** `SecIgnoreRuleCompilationErrors On|Off`
 
@@ -679,13 +700,14 @@ SecRequestBodyInMemoryLimit 131072
 
 ## SecRequestBodyJsonDepthLimit
 
-**Description:** Configures the maximum JSON recursion depth limit Coraza will accept.
+**Description:** Configures the maximum nesting depth Coraza will accept in a JSON or XML request body.
 
 **Syntax:** `SecRequestBodyJsonDepthLimit [LIMIT]`
 
 **Default:** `1024`
 
-Anything over the limit will generate a REQBODY_ERROR in the JSON body processor.
+Anything over the limit will generate a REQBODY_ERROR in the JSON and XML body processors.
+For XML the depth is the number of elements open at once.
 
 **Example:**
 ```seclang
@@ -844,7 +866,10 @@ SecResponseBodyLimitAction ProcessPartial
 
 **Syntax:** `SecResponseBodyMimeType MIMETYPE MIMETYPE ...`
 
-Multiple SecResponseBodyMimeType directives can be used to add MIME types.
+**Default:** `text/plain text/html`
+
+The first SecResponseBodyMimeType directive replaces the default list;
+further directives add MIME types to it.
 Use SecResponseBodyMimeTypesClear to clear previously configured MIME types and start over.
 
 **Example:**
@@ -974,11 +999,23 @@ SecRuleRemoveByTag my-tag
 **Note:** OWASP CRS has a list of supported tags https://coreruleset.org/docs/rules/metadata/
 
 
+## SecRuleScript
+
+**Description:** Accepts and ignores a script rule. It is refused when it is part of a rule chain, because dropping the link would join the rules around it to the wrong chain.
+
+**Syntax:** `SecRuleScript /path/to/script.lua [ACTIONS]`
+
+**Example:**
+```seclang
+SecRuleScript "/path/to/script.lua" "id:1,phase:1,pass"
+```
+
+
 ## SecRuleUpdateActionByID
 
 **Description:** Updates the action list of the specified rule(s).
 
-**Syntax:** `SecRuleUpdateActionById ID ACTIONLIST`
+**Syntax:** `SecRuleUpdateActionById ID|RANGE [ID|RANGE ...] ACTIONLIST`
 
 This directive will overwrite the action list of the specified rule with the actions provided in the second parameter.
 It has two limitations: it cannot be used to change the ID or phase of a rule.
@@ -988,21 +1025,46 @@ The following example demonstrates how [`SecRuleUpdateActionById`](#secruleupdat
 ```seclang
 SecRuleUpdateActionById 12345 "deny,status:403"
 ```
-The rule ID can be single IDs or ranges of IDs. The targets are separated by a pipe character.
+The rule ID can be single IDs or ranges of IDs.
+It applies only to rules already loaded, so place it after the rules it updates
+(for example after `Include crs/*.conf`). An ID or range that matches no loaded
+rule is skipped after its actions are checked, and the only notice is a warning
+in the debug log.
 
 
 ## SecRuleUpdateTargetByID
 
 **Description:** Updates the target (variable) list of the specified rule(s).
 
-**Syntax:** `SecRuleUpdateTargetById ID TARGET1[|TARGET2|TARGET3]`
+**Syntax:** `SecRuleUpdateTargetById ID|RANGE [ID|RANGE ...] TARGET1[|TARGET2|TARGET3]`
 
 This directive will append variables to the specified rule with the targets provided in the second parameter.
 The rule ID can be single IDs or ranges of IDs. The targets are separated by a pipe character.
+It applies only to rules already loaded, so place it after the rules it updates
+(for example after `Include crs/*.conf`). An ID or range that matches no loaded
+rule is skipped after its targets are checked, and the only notice is a warning
+in the debug log.
+ModSecurity's replacement-target form, with a second target argument, is rejected.
 
 **Example:**
 ```seclang
 SecRuleUpdateTargetById 7 "!REQUEST_HEADERS:/xyz/"
+```
+
+
+## SecRuleUpdateTargetByMsg
+
+**Description:** Updates the target (variable) list of the specified rule(s) by message.
+
+**Syntax:** `SecRuleUpdateTargetByMsg MSG TARGET1[|TARGET2|TARGET3]`
+
+Appends the targets provided in the second parameter to every rule whose `msg` equals the first
+parameter, or excludes them when prefixed with `!`. Matching is by case-sensitive string equality.
+The message may contain spaces. The targets are separated by a pipe character.
+
+**Example:**
+```seclang
+SecRuleUpdateTargetByMsg "SQL Injection Attack" "!ARGS:query"
 ```
 
 
@@ -1014,9 +1076,7 @@ SecRuleUpdateTargetById 7 "!REQUEST_HEADERS:/xyz/"
 
 As an alternative to [`SecRuleUpdateTargetById`](#secruleupdatetargetbyid), this directive will append variables to the specified rule
 with the targets provided in the second parameter. It can be handy for updating an entire group of rules.
-Matching is by case-sensitive string equality.
-This directive will append variables to the specified rule with the targets provided in the second parameter.
-The rule ID can be single IDs or ranges of IDs. The targets are separated by a pipe character.
+Matching is by case-sensitive string equality. The targets are separated by a pipe character.
 
 **Note:** OWASP CRS provides a list of [supported tags](https://coreruleset.org/docs/3-about-rules/metadata/#tags-about-rule-classification).
 
@@ -1049,7 +1109,7 @@ SecRxPreFilter On
 
 ## SecSensorID
 
-**Description:** Sets an identifier for this Coraza instance, useful when several sensors write to a shared log.
+**Description:** Sets an identifier for this Coraza instance, useful when several sensors write to a shared log. The value is written to the audit log trailer (part H).
 
 **Syntax:** `SecSensorID "ID"`
 
@@ -1061,9 +1121,12 @@ SecSensorID "sensor-01"
 
 ## SecServerSignature
 
-**Description:** Sets the server signature Coraza reports. Surrounding quotes, if present, are removed.
+**Description:** Would set the server signature. Surrounding quotes, if present, are removed.
 
 **Syntax:** `SecServerSignature "SIGNATURE"`
+
+**Note:** Coraza accepts this directive for compatibility with ModSecurity configurations, but
+it has no effect. The engine does not write a Server response header.
 
 **Example:**
 ```seclang
@@ -1089,9 +1152,19 @@ SecUploadDir /tmp/coraza/uploads
 
 ## SecUploadFileLimit
 
-**Description:** Sets the maximum number of uploaded files handled per request. The value is parsed but not yet enforced; see corazawaf/coraza#1686 for the surrounding discussion.
+**Description:** Sets the maximum number of file parts of a multipart request body that are stored.
 
 **Syntax:** `SecUploadFileLimit [NUMBER]`
+
+**Default:** `100`
+
+Past the limit the multipart processor keeps parsing: later file parts are listed in
+FILES, FILES_NAMES and FILES_SIZES but their content is discarded instead of written
+to a temp file, and later fields are inspected as usual. It sets
+MULTIPART_FILE_LIMIT_EXCEEDED and MULTIPART_STRICT_ERROR to 1, so rule 200003 in
+coraza.conf-recommended rejects the request. Every file part counts, with or without
+filesystem access. A quoted-printable file part writes a second, decoded temp file,
+so at most twice the limit of temp files are written. 0 disables the limit.
 
 **Example:**
 ```seclang
@@ -1137,7 +1210,7 @@ SecUploadKeepFiles RelevantOnly
 
 ## SecWebAppID
 
-**Description:** Sets an identifier for the web application being protected. The value is exposed to rules and audit logs.
+**Description:** Sets an identifier for the web application being protected. The value is written to the audit log trailer (part H); it is not available to rules.
 
 **Syntax:** `SecWebAppID "NAME"`
 
@@ -1154,8 +1227,7 @@ SecWebAppID "my_application"
 **Syntax:** `SecTmpDir /path/to/dir`
 
 **Note:** This handler backs `SecArgumentSeparator`, `SecCookieFormat`,
-`SecRuleUpdateTargetByMsg`, `SecRuleScript`, `SecRulePerfTime`, `SecUnicodeMap` and
-`SecTmpDir`. All are accepted and ignored.
+`SecRulePerfTime`, `SecUnicodeMap` and `SecTmpDir`. All are accepted and ignored.
 
 **Example:**
 ```seclang

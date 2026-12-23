@@ -3,7 +3,7 @@ title: "Variables"
 description: "Referencia de todas las variables SecLang disponibles en Coraza WAF, incluyendo variables de solicitud, respuesta, servidor y colecciones de reglas."
 lead: "Variables disponibles en el lenguaje SecLang de Coraza."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-10-15T17:34:21+02:00"
+lastmod: "2026-12-23T01:18:13-03:00"
 draft: false
 images: []
 weight: 100
@@ -80,13 +80,7 @@ SecRule ARGS_NAMES "!^(p|a)$" "id:13"
 
 ## AUTH_TYPE
 
-**Aún no implementado**
-
-Esta variable contiene el método de autenticación utilizado para validar un usuario, si se usa alguno de los métodos integrados en HTTP. En un despliegue de proxy inverso, esta información no estará disponible si la autenticación se gestiona en el servidor web del backend.
-
-```seclang
-SecRule AUTH_TYPE "Basic" "id:14"
-```
+Contiene el esquema de autenticación de la primera cabecera Authorization de la solicitud, como Basic o Bearer.
 
 ## DURATION
 
@@ -140,14 +134,6 @@ Contiene una lista de campos de formulario que se utilizaron para la subida de a
 SecRule FILES_NAMES "^upfile$" "id:19"
 ```
 
-## FULL_REQUEST_LENGTH
-
-Representa la cantidad de bytes que FULL_REQUEST puede utilizar.
-
-```seclang
-SecRule FULL_REQUEST_LENGTH "@eq 205" "id:21"
-```
-
 ## FILES_SIZES
 
 Contiene una lista de tamaños individuales de archivos. Útil para implementar una limitación de tamaño en archivos subidos individualmente. Disponible solo en solicitudes multipart/form-data inspeccionadas.
@@ -173,6 +159,18 @@ SecRule FILES_TMP_CONTENT "@fuzzyHash $ENV{CONF_DIR}/ssdeep.txt 1" "id:192372,lo
 ```
 
 **Nota:** SecUploadKeepFiles debe estar establecido en 'On' para que esta colección se llene.
+
+## FULL_REQUEST
+
+Contiene la solicitud completa, con la misma disposición que en ModSecurity v2: la línea de la solicitud seguida de una línea en blanco, cada cabecera de la solicitud como "nombre: valor" seguida de un salto de línea, una línea en blanco y el cuerpo de la solicitud cuando SecRequestBodyAccess está en On. Los nombres de las cabeceras conservan las mayúsculas y minúsculas con las que se recibieron. Disponible a partir de la fase 2. FULL_REQUEST_LENGTH contiene su longitud.
+
+## FULL_REQUEST_LENGTH
+
+Representa la cantidad de bytes que FULL_REQUEST puede utilizar. Cuenta las líneas de cabecera de la solicitud y, con SecRequestBodyAccess en On, el cuerpo; está disponible a partir de la fase 2.
+
+```seclang
+SecRule FULL_REQUEST_LENGTH "@eq 205" "id:21"
+```
 
 ## GEO
 
@@ -308,11 +306,7 @@ SecRule OUTBOUND_DATA_ERROR "@eq 1" "phase:1,id:32,t:none,log,pass,msg:'Response
 
 ## PATH_INFO
 
-Contiene la información extra de la URI de la solicitud, también conocida como path info. (Por ejemplo, en la URI /index.php/123, /123 es el path info.) Disponible solo en despliegues embebidos.
-
-```seclang
-SecRule PATH_INFO "^/(bin|etc|sbin|opt|usr)" "id:33"
-```
+Contiene la ruta de la solicitud decodificada, el mismo valor que REQUEST_FILENAME. Coraza no separa la información de ruta adicional del nombre del script, así que en la URI /index.php/123 PATH_INFO vale /index.php/123, no /123.
 
 ## PERF_ALL
 
@@ -440,10 +434,10 @@ SecRule REMOTE_ADDR "@ipMatch 192.168.1.101" "id:35"
 
 ## REMOTE_HOST
 
-Si la directiva de Apache HostnameLookups está establecida en On, entonces esta variable contendrá el nombre de host remoto resuelto a través de DNS. Si la directiva está establecida en Off, esta variable contendrá la dirección IP remota (igual que REMOTE_ADDR). Los usos posibles de esta variable serían denegar hosts o bloques de red de clientes conocidos como maliciosos, o a la inversa, permitir la entrada de hosts autorizados.
+Esta variable contiene la dirección del cliente, igual que REMOTE_ADDR. No se resuelve ningún nombre de host.
 
 ```seclang
-SecRule REMOTE_HOST "\.evil\.network\org$" "id:36"
+SecRule REMOTE_HOST "@ipMatch 192.168.1.0/24" "phase:1,id:36,deny"
 ```
 
 ## REMOTE_PORT
@@ -468,17 +462,17 @@ SecRule REMOTE_USER "@streq admin" "id:38"
 
 ## REQBODY_ERROR
 
-Contiene el estado del procesador del cuerpo de la solicitud utilizado para el análisis del cuerpo de la solicitud. Los valores pueden ser 0 (sin error) o 1 (error). Esta variable será establecida por los procesadores del cuerpo de la solicitud (típicamente el analizador multipart/request-data, JSON o el analizador XML) cuando no puedan realizar su trabajo.
+Contiene el estado del procesador del cuerpo de la solicitud utilizado para el análisis del cuerpo de la solicitud. Los valores pueden ser 0 (sin error) o 1 (error). Esta variable será establecida por los procesadores del cuerpo de la solicitud (típicamente el analizador multipart/request-data, JSON o el analizador XML) cuando no puedan realizar su trabajo. También se establece en 1 cuando se descarta un argumento del cuerpo de la solicitud por haberse alcanzado SecArgumentsLimit, y entonces se añade "SecArgumentsLimit exceeded" a REQBODY_ERROR_MSG.
 
 ```seclang
-SecRule REQBODY_ERROR "@eq 1" deny,phase:2,id:39
+SecRule REQBODY_ERROR "@eq 1" "phase:2,id:39,deny,log,msg:'Request Body Processor Error Detected'"
 ```
 
 **Nota:** Sus políticas deben tener una regla para comprobar los errores del procesador del cuerpo de la solicitud al inicio de la fase 2. No hacerlo dejará la puerta abierta a ataques de desajuste de impedancia. Es posible, por ejemplo, que una carga útil que no pueda ser analizada por Coraza pueda ser analizada con éxito por un analizador más tolerante que opere en la aplicación. Si su política dicta el bloqueo, entonces debería rechazar la solicitud si se detecta un error. Cuando opera en modo de solo detección, su regla debería alertar con severidad alta cuando falla el procesamiento del cuerpo de la solicitud.
 
 ## REQBODY_ERROR_MSG
 
-Si ha habido un error durante el análisis del cuerpo de la solicitud, la variable contendrá el siguiente mensaje de error:
+Si ha habido un error durante el análisis del cuerpo de la solicitud, la variable contendrá los motivos, cada uno precedido del body processor que estaba activo cuando se registró, si lo había. Un cuerpo que supera SecArgumentsLimit y además no se puede analizar incluye ambos motivos, separados por "; ".
 
 ```seclang
 SecRule REQBODY_ERROR_MSG "failed to parse" "id:40"
@@ -489,9 +483,17 @@ SecRule REQBODY_ERROR_MSG "failed to parse" "id:40"
 Contiene el nombre del procesador del cuerpo de la solicitud actualmente en uso. Los valores posibles son URLENCODED, JSON, MULTIPART y XML.
 
 ```seclang
-SecRule REQBODY_PROCESSOR "^XML$ chain,id:41
-  SecRule XML://* "something" "id:123"
+SecRule REQBODY_PROCESSOR "^XML$" "chain,id:41"
+  SecRule XML://* "something" "t:none"
 ```
+
+## REQBODY_PROCESSOR_ERROR
+
+Se establece en 1 cuando falla el procesador del cuerpo de la solicitud. A diferencia de REQBODY_ERROR, no se establece cuando se descarta un argumento por SecArgumentsLimit.
+
+## REQBODY_PROCESSOR_ERROR_MSG
+
+Contiene solo la cadena de error sin procesar del body processor, sin el prefijo con el nombre del procesador y sin el motivo de SecArgumentsLimit que REQBODY_ERROR_MSG también puede incluir.
 
 ## REQUEST_BASENAME
 
@@ -535,7 +537,7 @@ SecRule &REQUEST_COOKIES_NAMES:JSESSIONID "@eq 0" "id:45"
 
 ## REQUEST_FILENAME
 
-Esta variable contiene la URL relativa de la solicitud sin la parte de la cadena de consulta (por ejemplo, /index.php).
+Esta variable contiene la URL relativa de la solicitud sin la parte de la cadena de consulta (por ejemplo, /index.php), decodificada con percent-decoding igual que REQUEST_URI.
 
 ```seclang
 SecRule REQUEST_FILENAME "^/cgi-bin/login\.php$" phase:2,id:46,t:none,t:normalizePath
@@ -587,37 +589,41 @@ Esta variable contiene la información de la versión del protocolo de la solici
 SecRule REQUEST_PROTOCOL "!^HTTP/(0\.9|1\.0|1\.1)$" "id:51"
 ```
 
-##  REQUEST_URI
+## REQUEST_URI
 
-Esta variable contiene la URL completa de la solicitud incluyendo los datos de la cadena de consulta (por ejemplo, /index.php?p=X). Sin embargo, nunca contendrá un nombre de dominio, incluso si se proporcionó en la línea de la solicitud.
+Contiene la ruta y la query string de la solicitud, sin esquema ni host (un destino CONNECT en forma de autoridad se conserva tal como se envió), tras el percent-decoding de la URI: cada '%' seguido de dos dígitos hexadecimales se convierte en el byte que codifican, una sola vez (%2526 pasa a ser %26). El '+', un '%' que no va seguido de dos dígitos hexadecimales y las secuencias %u se conservan tal como se enviaron; a diferencia de t:urlDecode, el '+' no se convierte en un espacio. El esquema y el host se eliminan, y un "#" sin codificar se quita de la ruta antes de decodificar. El valor se establece antes de la fase 1 y es el mismo en todas las fases. La decodificación puede producir cualquier byte, incluidos NUL, '/', '?' y '#': las reglas que dependen de los delimitadores propios de la solicitud o de su codificación deben leer REQUEST_URI_RAW o QUERY_STRING.
 
 ```seclang
-SecRule REQUEST_URI "attack" "phase:1,id:52,t:none,t:urlDecode,t:lowercase,t:normalizePath"
+SecRule REQUEST_URI "attack" "phase:1,id:52,t:none,t:lowercase,t:normalizePath,deny"
 ```
 
-**Nota:** Tenga en cuenta que las transformaciones anti-evasión no se usan en REQUEST_URI, lo que significa que tendrá que especificarlas en las reglas que usen esta variable.
+**Nota:** Aparte del percent-decoding descrito arriba, en REQUEST_URI no se aplican transformaciones anti-evasión. Tendrá que especificarlas en las reglas que usen esta variable.
 
 ## REQUEST_URI_RAW
 
-Igual que REQUEST_URI pero contendrá el nombre de dominio si se proporcionó en la línea de la solicitud (por ejemplo, http://www.example.com/index.php?p=X).
+Contiene la URI de la solicitud sin procesar, exactamente como se recibió en la línea de la solicitud, antes de cualquier análisis, normalización o decodificación. Incluye el nombre de dominio si el cliente envió una URI absoluta (por ejemplo, http://www.example.com/index.php?p=X).
 
 ```seclang
-SecRule REQUEST_URI_RAW "http:/" "phase:1,id:53,t:none,t:urlDecode,t:lowercase,t:normalizePath"
+SecRule REQUEST_URI_RAW "^http://" "phase:1,id:53,t:none,t:urlDecode,t:lowercase,t:normalizePath"
 ```
 
-**Nota:** Tenga en cuenta que las transformaciones anti-evasión no se usan en REQUEST_URI_RAW, lo que significa que tendrá que especificarlas en las reglas que usen esta variable.
+**Nota:** En REQUEST_URI_RAW no se aplican transformaciones anti-evasión. Tendrá que especificarlas en las reglas que usen esta variable.
 
 ## RESPONSE_BODY
 
-Esta variable contiene los datos del cuerpo de la respuesta, pero solo cuando el almacenamiento en búfer del cuerpo de la respuesta está habilitado.
+Contiene los datos del cuerpo de la respuesta. Se rellena tanto si hay un procesador del cuerpo de la respuesta activo como si no. Cuando se usa un procesador (por ejemplo, JSON), el cuerpo también se analiza en las colecciones propias de ese procesador. Por defecto, el almacenamiento en búfer solo se produce para los tipos MIME indicados en SecResponseBodyMimeType. ```ctl:forceResponseBodyVariable=on``` omite esta comprobación del tipo MIME y fuerza el almacenamiento en búfer sea cual sea el Content-Type.
 
 ```seclang
-SecRule RESPONSE_BODY "ODBC Error Code" "phase:4,id:54,t:none"
+SecRule RESPONSE_BODY "ODBC Error Code" "phase:4,id:54,t:none, deny"
 ```
+
+**Nota:** Requiere que el almacenamiento en búfer del cuerpo de la respuesta esté habilitado.
 
 ## RESPONSE_CONTENT_LENGTH
 
-Longitud del cuerpo de la respuesta en bytes. Puede estar disponible a partir de la fase 3, pero no necesariamente (ya que la longitud del cuerpo de la respuesta no siempre se conoce de antemano). Si el tamaño no se conoce, esta variable contendrá un cero. Si RESPONSE_CONTENT_LENGTH contiene un cero en la fase 5, eso significa que el tamaño real del cuerpo de la respuesta fue 0. El valor de esta variable puede cambiar entre fases si el cuerpo se modifica. Por ejemplo, en modo embebido, mod_deflate puede comprimir el cuerpo de la respuesta entre las fases 4 y 5.
+Longitud del cuerpo de la respuesta en bytes. Disponible a partir de la fase 4 solo cuando el almacenamiento en búfer del cuerpo de la respuesta está habilitado, tanto si hay un procesador del cuerpo de la respuesta activo como si no.
+
+**Nota:** Requiere que el almacenamiento en búfer del cuerpo de la respuesta esté habilitado.
 
 ## RESPONSE_CONTENT_TYPE
 

@@ -3,7 +3,7 @@ title: "Variables"
 description: "Reference for all SecLang variables available in Coraza WAF, covering request, response, server, and collection variables used in rules."
 lead: "Reference for all SecLang variables available in Coraza WAF, covering request, response, server, and collection variables used in rules."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-10-15T17:34:21+02:00"
+lastmod: "2026-12-23T01:18:13-03:00"
 draft: false
 images: []
 weight: 100
@@ -95,6 +95,12 @@ Contains the URL path components as individual items. Useful for matching specif
 
 
 
+## AUTH_TYPE
+
+Holds the authentication scheme of the first Authorization request header, such as Basic or Bearer.
+
+
+
 ## DURATION
 
 Contains the number of microseconds elapsed since the beginning of the current transaction.
@@ -167,9 +173,15 @@ SecRule FILES_TMP_CONTENT "@fuzzyHash $ENV{CONF_DIR}/ssdeep.txt 1" "id:192372,lo
 **Note**: SecUploadKeepFiles must be set to 'On' in order to have this collection filled.
 **Note:** This variable is currently NOT implemented by Coraza
 
+## FULL_REQUEST
+
+Contains the full request, laid out as in ModSecurity v2: the request line followed by a blank line, each request header as "name: value" and a newline, a blank line, and the request body when SecRequestBodyAccess is On. Header names keep the case they were received in. Available starting with phase 2. FULL_REQUEST_LENGTH holds its length.
+
+
+
 ## FULL_REQUEST_LENGTH
 
-Represents the amount of bytes that FULL_REQUEST may use.
+Represents the amount of bytes that FULL_REQUEST may use. It counts the request header lines and, with SecRequestBodyAccess On, the body; it is available from phase 2.
 
 ```seclang
 SecRule FULL_REQUEST_LENGTH "@eq 205" "id:21"
@@ -303,6 +315,12 @@ Example rule to deny when the response body exceeds the configured limit (requir
 SecRule OUTBOUND_DATA_ERROR "@eq 1" "phase:4,id:32,t:none,deny,status:413,msg:'Response Body Larger than SecResponseBodyLimit Setting'"
 ```
 
+## PATH_INFO
+
+Holds the decoded request path, the same value as REQUEST_FILENAME. Coraza does not split extra path information from the script name, so in the URI /index.php/123 PATH_INFO is /index.php/123, not /123.
+
+
+
 ## QUERY_STRING
 
 Contains the query string part of a request URI. The value in QUERY_STRING is always provided raw, without URL decoding taking place.
@@ -319,6 +337,14 @@ This variable holds the IP address of the remote client.
 SecRule REMOTE_ADDR "@ipMatch 192.168.1.101" "phase:1,id:35,log,pass,msg:'Request from a specific IP address'"
 ```
 
+## REMOTE_HOST
+
+This variable holds the client address, same as REMOTE_ADDR. No hostname is resolved.
+
+```seclang
+SecRule REMOTE_HOST "@ipMatch 192.168.1.0/24" "phase:1,id:36,deny"
+```
+
 ## REMOTE_PORT
 
 This variable holds information on the source port that the client used when initiating the connection.
@@ -331,7 +357,7 @@ SecRule REMOTE_PORT "@lt 1024" "phase:1,id:37,log, pass,msg:'Request from a priv
 
 ## REQBODY_ERROR
 
-Contains the status of the request body processor used for request body parsing. The values can be 0 (no error) or 1 (error). This variable will be set by request body processors (typically the multipart/request-data parser, JSON or the XML parser) when they fail to do their work.
+Contains the status of the request body processor used for request body parsing. The values can be 0 (no error) or 1 (error). This variable will be set by request body processors (typically the multipart/request-data parser, JSON or the XML parser) when they fail to do their work. It is also set to 1 when a request body argument is dropped because SecArgumentsLimit was reached, with "SecArgumentsLimit exceeded" added to REQBODY_ERROR_MSG.
 
 ```seclang
 SecRule REQBODY_ERROR "@eq 1" "phase:2,id:39,deny,log,msg:'Request Body Processor Error Detected'"
@@ -341,7 +367,7 @@ SecRule REQBODY_ERROR "@eq 1" "phase:2,id:39,deny,log,msg:'Request Body Processo
 
 ## REQBODY_ERROR_MSG
 
-If there's been an error during request body parsing, the variable will contain the following error message:
+If there's been an error during request body parsing, the variable will contain the reasons, each prefixed with the body processor active when it was recorded, if any. A body that both exceeds SecArgumentsLimit and fails to parse lists both reasons, separated by "; ".
 
 ```seclang
 SecRule REQBODY_ERROR_MSG "failed to parse" "id:40"
@@ -358,13 +384,13 @@ SecRule REQBODY_PROCESSOR "^XML$" "chain,id:41"
 
 ## REQBODY_PROCESSOR_ERROR
 
-Same as REQBODY_ERROR, set to 1 when the request body processor fails. Unlike REQBODY_ERROR_MSG, the corresponding error message in REQBODY_PROCESSOR_ERROR_MSG contains only the raw error string without the processor name prefix.
+Set to 1 when the request body processor fails. Unlike REQBODY_ERROR, it is not set by an argument dropped because of SecArgumentsLimit.
 
 
 
 ## REQBODY_PROCESSOR_ERROR_MSG
 
-Same as REQBODY_ERROR_MSG, but contains only the raw error string from the body processor, without the processor name prepended.
+Contains only the raw error string from the body processor, without the processor name prefix and without the SecArgumentsLimit reason that REQBODY_ERROR_MSG may also carry.
 
 
 
@@ -416,7 +442,7 @@ SecRule &REQUEST_COOKIES_NAMES:JSESSIONID "@eq 0" "id:45"
 
 ## REQUEST_FILENAME
 
-Holds the relative request URL without the query string part (e.g., /index.php).
+Holds the relative request URL without the query string part (e.g., /index.php), percent-decoded the same way as REQUEST_URI.
 
 ```seclang
 SecRule REQUEST_FILENAME "^/cgi-bin/login\.php$" phase:2,id:46,t:none,t:normalizePath
@@ -470,17 +496,17 @@ SecRule REQUEST_PROTOCOL "!^HTTP/(0\.9|1\.0|1\.1)$" "id:51,t:none,deny,log,msg:'
 
 ## REQUEST_URI
 
-Holds the full request URL including the query string data. It is the parsed and normalized form of REQUEST_URI_RAW: fragments are stripped and the URL is reconstructed from the parsed components. If parsing fails, the raw URI is used as-is.
+Holds the request path and query string, without scheme and host (an authority-form CONNECT target is kept as sent), after URI percent-decoding: every '%' followed by two hexadecimal digits becomes the byte they encode, once (%2526 becomes %26). '+', a '%' not followed by two hexadecimal digits and %u sequences are kept as sent; unlike t:urlDecode, '+' is not a space. Scheme and host are removed and a raw "#" is stripped from the path before decoding. The value is set before phase 1 and is the same in every phase. Decoding can produce any byte, including NUL, '/', '?' and '#': rules that depend on the request's own delimiters or on its encoding read REQUEST_URI_RAW or QUERY_STRING.
 
 ```seclang
-SecRule REQUEST_URI "attack" "phase:1,id:52,t:none,t:urlDecode,t:lowercase,t:normalizePath,deny"
+SecRule REQUEST_URI "attack" "phase:1,id:52,t:none,t:lowercase,t:normalizePath,deny"
 ```
 
-**Note**: Anti-evasion transformations are not used on REQUEST_URI. You will have to specify them in the rules that use this variable.
+**Note**: Apart from the percent-decoding above, anti-evasion transformations are not used on REQUEST_URI. You will have to specify them in the rules that use this variable.
 
 ## REQUEST_URI_RAW
 
-Holds the raw request URI exactly as received on the request line, before any parsing or normalization. This includes the domain name if the client sent an absolute URI (e.g., http://www.example.com/index.php?p=X).
+Holds the raw request URI exactly as received on the request line, before any parsing, normalization or decoding. This includes the domain name if the client sent an absolute URI (e.g., http://www.example.com/index.php?p=X).
 
 ```seclang
 SecRule REQUEST_URI_RAW "^http://" "phase:1,id:53,t:none,t:urlDecode,t:lowercase,t:normalizePath"
@@ -490,7 +516,7 @@ SecRule REQUEST_URI_RAW "^http://" "phase:1,id:53,t:none,t:urlDecode,t:lowercase
 
 ## RESPONSE_BODY
 
-Holds the data for the response body. Populated only when no response body processor is active. When a processor (e.g. XML) is used, the body is parsed into the processor's own collections instead. By default, buffering only occurs for MIME types listed in SecResponseBodyMimeType. ```ctl:forceResponseBodyVariable=on``` bypasses this MIME type check, forcing buffering regardless of the Content-Type.
+Holds the data for the response body. Populated whether or not a response body processor is active. When a processor (e.g. JSON) is used, the body is also parsed into the processor's own collections. By default, buffering only occurs for MIME types listed in SecResponseBodyMimeType. ```ctl:forceResponseBodyVariable=on``` bypasses this MIME type check, forcing buffering regardless of the Content-Type.
 
 ```seclang
 SecRule RESPONSE_BODY "ODBC Error Code" "phase:4,id:54,t:none, deny"
@@ -500,7 +526,7 @@ SecRule RESPONSE_BODY "ODBC Error Code" "phase:4,id:54,t:none, deny"
 
 ## RESPONSE_CONTENT_LENGTH
 
-Response body length in bytes. Available starting from phase 4 only when response body buffering is enabled and no response body processor is active. If a body processor (e.g. XML) is used, this variable will not be populated.
+Response body length in bytes. Available starting from phase 4 only when response body buffering is enabled, whether or not a response body processor is active.
 
 **Note**: Requires response body buffering to be enabled.
 

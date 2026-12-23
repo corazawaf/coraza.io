@@ -3,7 +3,7 @@ title: "Actions"
 description: "Complete reference for all SecLang actions in Coraza WAF, used to define rule responses such as blocking, allowing, logging, and redirecting."
 lead: "The action of a rule defines how to handle HTTP requests that have matched one or more rule conditions."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-10-15T17:34:20+02:00"
+lastmod: "2026-12-23T01:18:11-03:00"
 draft: false
 images: []
 weight: 100
@@ -189,6 +189,7 @@ SecRuleUpdateActionById 1 "block"
 When used together with the regular expression operator `@rx`,
 `capture` creates a copy of the regular expression and places them into the transaction variable collection.
 Up to 10 captures will be copied on a successful pattern match, each with a name consisting of a digit from 0 to 9.
+Before a successful match the variables do not exist, so `&TX:1` is 0.
 The `TX.0` variable always contains the entire area that the regular expression matched.
 All the other variables contain the captured values, in the order in which the capturing parentheses appear in the regular expression.
 
@@ -272,10 +273,12 @@ The following configuration options are supported:
 Here are some notes about the options:
  1. Option `ruleRemoveTargetById`, `ruleRemoveTargetByMsg`, and `ruleRemoveTargetByTag` accept a collection key in two forms:
     - **Exact string**: `ARGS:user` — removes only the variable whose name is exactly `user`.
+    - **Empty key**: `ARGS:` (with the colon) removes only the variable whose name is empty; `ARGS` without a colon removes the whole collection.
     - **Regular expression** (delimited by `/`): `ARGS:/^json\.\d+\.field$/` — removes all variables whose
     names match the pattern. The closing `/` must not be preceded by an odd number of backslashes
     (e.g. `/foo\/` is treated as the literal string `/foo\/`, not a regex). An empty pattern (`//`) is rejected.
-    Pattern matching is always case-insensitive because variable names are lowercased before comparison.
+    Keys are compared the way the collection compares them: case-insensitive, except for ARGS keys
+    when built with the case-sensitive args tag.
     Users do not need to use the `!` character before the target list.
  2. Options `ruleRemoveById`, `ruleRemoveByMsg`, and `ruleRemoveByTag` are per-transaction run-time removals
     and should be specified before the rule they are disabling.
@@ -289,6 +292,12 @@ Here are some notes about the options:
     These variables should be inspected in the `REQUEST_BODY` phase and an appropriate action taken.
  4. Option `forceRequestBodyVariable“ allows you to configure the `REQUEST_BODY` variable to be set when there is no request body processor configured.
     This allows for inspection of request bodies of unknown types.
+ 5. Option `ruleEngine` changes the engine mode for the rest of the transaction, and `ctl:ruleEngine=Off` is final:
+    once the rule that sets it has run, no further rule or chain link is evaluated, in any phase, the logging phase included.
+    A `ctl:ruleEngine=On` or `=DetectionOnly` in a later rule therefore never runs, and a rule that must still run has to come before the `Off`.
+    The actions of one rule still run in order, as in ModSecurity v2: a rule that lists `ctl:ruleEngine=Off` and then another `ctl:ruleEngine` ends with the second mode.
+    When a chain link other than the last sets `Off`, it applies as soon as that link matches and the chain stops there without matching:
+    put the `ctl` on the last link to scope it to the whole chain. The audit log is still written.
 
 **Action Group**: Non-disruptive
 
@@ -337,6 +346,7 @@ Initiates an immediate close of the TCP connection by sending a FIN packet.
 This action is extremely useful when responding to both Brute Force and Denial of Service attacks,
 which you may want to minimize the network bandwidth and the data returned to the client.
 This action causes error message to appear in the log `(9)Bad file descriptor: core_output_filter: writing data to the network`
+If status action is not used, the interruption status defaults to 403, as with deny.
 
 **Action Group**: Disruptive
 
@@ -450,7 +460,9 @@ SecAction "phase:1,id:116,nolog,pass,initcol:ip=%{REMOTE_ADDR}"
 
 ## log
 
-**Description**: Indicates that a successful match of the rule needs to be logged.
+**Description**: Writes a successful match of the rule to the error log. It does not decide whether the
+match marks the transaction for the audit log: only `auditlog`, `noauditlog` and `nolog`
+do, and a rule with none of them marks it.
 
 **Action Group**: Non-disruptive
 
@@ -461,7 +473,7 @@ SecAction "phase:1,id:116,nolog,pass,initcol:ip=%{REMOTE_ADDR}"
 
 
 ```seclang
-# log matches from the error log file to the Coraza audit log.
+# Write the match to the error log.
 SecAction "phase:1,id:117,pass,initcol:ip=%{REMOTE_ADDR},log"
 ```
 
@@ -556,6 +568,8 @@ If it is set to `RelevantOnly`, you can control the logging with the noauditlog 
 Action `noauditlog` affects only on the current rule. If you prevent audit logging in one rule only,
 a match in another rule will still cause audit logging to take place.
 If you want to prevent audit logging from taking place, regardless of whether any rule matches, use `ctl:auditEngine=Off`.
+A rule with `log` and `noauditlog` is still listed in an audit record written for another
+reason, such as another rule's match or a relevant status.
 
 **Action Group**: Non-disruptive
 
@@ -574,7 +588,8 @@ SecRule REQUEST_HEADERS:User-Agent "@streq Test" "allow,noauditlog,id:120"
 ## nolog
 
 **Description**: Prevents rule matches from appearing in both error and audit logs.
-Although `nolog` implies `noauditlog`, you can override the former by using `nolog,auditlog`.
+`nolog` implies `noauditlog` unless the same action list also carries `auditlog`, in any
+order: `nolog,auditlog` and `auditlog,nolog` both send the match to the audit log only.
 
 **Action Group**: Non-disruptive
 
@@ -688,6 +703,9 @@ and it can still provide some indication about the rule changes.
 ## setenv
 
 **Description**: Creates, removes, and updates environment variables that can be accessed by the implementation.
+The value is stored in the transaction's ENV collection; the process environment is not modified.
+A NUL byte in the value is kept as-is in the collection and escaped as the four characters \x00
+when exported to an external process (see @inspectFile).
 > In a trained rule, the action will be executed when an individual rule matches (not the entire chain).
 
 **Action Group**: Non-disruptive
@@ -807,6 +825,9 @@ SecRule &REQUEST_HEADERS:Accept "@eq 0" "phase:1,id:142,deny,msg:'Request Missin
 **Description**: Action `skipAfter` is similar to `skip`, it skip one or more rules (or chained rules) on a successful match,
 **and resuming rule execution with the first rule that follows the rule (or marker created by SecMarker) with the provided ID)).
 The `skipAfter` action works only within the current processing phase and not necessarily the order in which the rules appear in the configuration file.
+A rule removed when the configuration loads (`SecRuleRemoveById`, `SecRuleRemoveByTag`, `SecRuleRemoveByMsg`) is still a target:
+execution resumes where the rule was. A target that was never loaded is not found, and the rest of the phase is skipped:
+a marker that is not defined, or a rule dropped for a compilation error under `SecIgnoreRuleCompilationErrors On`.
 
 **Action Group**: Flow
 

@@ -3,7 +3,7 @@ title: "Directivas"
 Description: "Referencia completa de las directivas SecLang de Coraza WAF para configurar el motor, cargar reglas y controlar la inspección de solicitudes."
 lead: "La siguiente sección describe todas las directivas de Coraza."
 date: 2020-10-06T08:48:57+00:00
-lastmod: "2026-10-15T17:34:19+02:00"
+lastmod: "2026-12-23T01:18:11-03:00"
 draft: false
 images: []
 weight: 10
@@ -51,11 +51,27 @@ SecAction "id:100,nolog,phase:1,initcol:RESOURCE=%{REQUEST_FILENAME}"
 
 **Por defecto:** `1000`
 
-La query string (ARGS_GET), la ruta (ARGS_PATH) y los cuerpos de solicitud urlencoded o JSON
-(ARGS_POST) se cuentan por separado; los cuerpos de respuesta JSON (RESPONSE_ARGS)
-usan el mismo límite. Los argumentos que superan el límite se descartan y ARGUMENTS_LIMIT_REACHED
+La query string (ARGS_GET), la ruta (ARGS_PATH) y los cuerpos de solicitud urlencoded, multipart o JSON
+(ARGS_POST) se cuentan por separado. Los cuerpos de respuesta JSON (RESPONSE_ARGS) usan el mismo límite,
+y también los cuerpos de solicitud XML (XML), en los que los valores de atributo y los valores de texto
+comparten un único contador. Los argumentos que superan el límite se descartan y ARGUMENTS_LIMIT_REACHED
 se establece en 1, de modo que una regla pueda rechazar la solicitud (véanse las reglas 200004 y 200005 en
-coraza.conf-recommended). El valor debe ser mayor que 0.
+coraza.conf-recommended) o la respuesta analizada (regla 200012). Cuando se descarta un argumento del cuerpo
+de la solicitud, además se establece REQBODY_ERROR en 1 y se añade "SecArgumentsLimit exceeded" a
+REQBODY_ERROR_MSG, precedido del body processor activo, si lo hay
+("JSON: SecArgumentsLimit exceeded"). Así, la regla 200002 puede rechazar la solicitud en
+configuraciones anteriores a las reglas 200004/200005. El valor debe ser mayor que 0.
+El operador @validateSchema también rechaza los documentos JSON con más valores que este
+límite.
+
+**Nota:** ModSecurity v2 establece REQBODY_ERROR para los argumentos de solicitud de cualquier origen. Coraza
+solo lo establece para los argumentos del cuerpo de la solicitud; cuando se desbordan la query string o la ruta,
+solo se establece ARGUMENTS_LIMIT_REACHED.
+
+**Nota:** ModSecurity no aplica el límite a la colección XML, sino solo a los
+argumentos generados a partir de un cuerpo XML cuando SecParseXmlIntoArgs está habilitado. Coraza
+lo aplica a la colección XML y deja de leer el cuerpo en ese punto
+(véase ADR-0084).
 
 **Ejemplo:**
 ```seclang
@@ -114,10 +130,9 @@ ni en el directorio correspondiente.
 
 **Sintaxis:** `SecAuditLogDirMode octal_mode|"default"`
 
-**Por defecto:** `0600`
+**Por defecto:** `0700`
 
-El modo predeterminado para los nuevos directorios de registro de auditoría (0600) solo concede acceso de lectura/escritura
-al propietario.
+El modo predeterminado para los nuevos directorios de registro de auditoría (0700) solo concede acceso al propietario.
 
 **Ejemplo:**
 ```seclang
@@ -168,7 +183,8 @@ Partes disponibles del registro de auditoría:
 - A: Cabecera del registro de auditoría (obligatoria).
 - B: Cabeceras de la solicitud.
 - C: Cuerpo de la solicitud (presente solo si el cuerpo de la solicitud existe y Coraza está configurado
-para interceptarlo. Esto requiere que [`SecRequestBodyAccess`](#secrequestbodyaccess) esté establecido en on).
+para interceptarlo. Esto requiere que [`SecRequestBodyAccess`](#secrequestbodyaccess) esté establecido en on). Un cuerpo mayor
+que [`SecRequestBodyInMemoryLimit`](#secrequestbodyinmemorylimit) se recorta a ese número de bytes, seguido de `... (N bytes omitted)`.
 - D: Reservado para cabeceras de respuesta intermedias; aún no implementado.
 - E: Cuerpo de respuesta intermedio (presente solo si Coraza está configurado para interceptar
 cuerpos de respuesta y si el motor de registro de auditoría está configurado para registrarlo. La interceptación
@@ -198,7 +214,7 @@ para las transacciones que tengan un código de estado que coincida con la expre
 
 **Ejemplo:**
 ```seclang
-SecAuditLogRelevantStatus "^(?:5|40[1235])"
+SecAuditLogRelevantStatus "^(?:5|4(?:0[0-35-9]|[1-9][0-9]))"
 ```
 Este ejemplo registraría todos los códigos de estado de nivel 5xx y 4xx,
 excepto los 404. Aunque se podría lograr el mismo efecto con una regla en la fase 5,
@@ -240,6 +256,8 @@ Los valores posibles son:
   - HTTPS: Las entradas del registro de auditoría se enviarán a la URL de destino, especificada por SecAuditLog.
   - Syslog: Las entradas del registro de auditoría se enviarán al servidor syslog, especificado por SecAuditLog
     en uno de los formatos: "ADDRESS:PORT" (TCP), "udp://ADDRESS:PORT", o "unixgram:///var/run/syslog".
+    Una entrada mayor de lo que admite un transporte de datagramas se envía como varios mensajes consecutivos,
+    cada uno de ellos precedido de `[coraza audit log tx_id="ID" part N/M]`.
 
 **Ejemplo:**
 ```seclang
@@ -385,9 +403,9 @@ SecDebugLogLevel 3
 
 **Descripción:** Define la lista de acciones por defecto, que será heredada por las reglas en el mismo contexto de configuración.
 
-**Sintaxis:** `SecDefaultAction "phase:2,log,auditlog,deny,status:403,tag:'SLA 24/7'"`
+**Sintaxis:** `SecDefaultAction "phase:2,log,auditlog,deny,status:403"`
 
-**Por defecto:** `phase:2,log,auditlog,pass`
+**Por defecto:** `log,auditlog,pass in every phase without its own SecDefaultAction`
 
 Cada regla que siga a una directiva [`SecDefaultAction`](#secdefaultaction) previa en el mismo contexto de
 configuración heredará su configuración, a menos que se utilicen acciones más específicas.
@@ -398,6 +416,9 @@ Conjuntos de reglas como OWASP Core Ruleset usan esto para definir modos de oper
 que una regla de fase 3 sea disruptiva si la puntuación de amenaza es alta.
 - Puede establecer la acción disruptiva por defecto en deny y cada regla de riesgo interrumpirá
 la conexión.
+
+Una fase sin [`SecDefaultAction`](#secdefaultaction) usa `log,auditlog,pass`, de modo que las reglas de cualquier fase
+se registran salvo que indiquen `nolog` o `noauditlog`. Una [`SecDefaultAction`](#secdefaultaction) lo sustituye solo para su fase.
 
 Importante: Cada directiva [`SecDefaultAction`](#secdefaultaction) debe especificar una acción disruptiva y una fase
 de procesamiento y no puede contener acciones de metadatos.
@@ -507,7 +528,7 @@ SecHashParam "hmac"
 
 ## SecIgnoreRuleCompilationErrors
 
-**Descripción:** Continúa la carga de un conjunto de reglas cuando una regla no compila, en lugar de abortar. Al habilitarla se registra una advertencia: una regla defectuosa que no se carga no protege nada, por lo que es una ayuda para la migración y no una opción con la que operar.
+**Descripción:** Continúa la carga de un conjunto de reglas cuando una regla no compila, en lugar de abortar. Al habilitarla se registra una advertencia: una regla defectuosa que no se carga no protege nada, por lo que es una ayuda para la migración y no una opción con la que operar. Cuando falla una SecRule que es un eslabón de una cadena, se descarta la cadena completa. Una regla o cadena descartada de esta forma nunca se ha cargado y no deja nada en su lugar: un `skipAfter` que indique su id no encuentra destino y salta el resto de la fase, igual que ocurre con un marcador que no está definido. Esto es distinto de una regla eliminada con [`SecRuleRemoveById`](#secruleremovebyid), [`SecRuleRemoveByTag`](#secruleremovebytag) o [`SecRuleRemoveByMsg`](#secruleremovebymsg), que sigue siendo el punto donde termina el salto.
 
 **Sintaxis:** `SecIgnoreRuleCompilationErrors On|Off`
 
@@ -641,13 +662,14 @@ SecRequestBodyInMemoryLimit 131072
 
 ## SecRequestBodyJsonDepthLimit
 
-**Descripción:** Configura la profundidad máxima de recursión JSON que acepta Coraza.
+**Descripción:** Configura la profundidad máxima de anidamiento que acepta Coraza en un cuerpo de solicitud JSON o XML.
 
 **Sintaxis:** `SecRequestBodyJsonDepthLimit [LIMIT]`
 
 **Por defecto:** `1024`
 
-Todo lo que supere el límite genera un REQBODY_ERROR en el body processor de JSON.
+Todo lo que supere el límite genera un REQBODY_ERROR en los body processors de JSON y XML.
+En XML, la profundidad es el número de elementos abiertos a la vez.
 
 **Ejemplo:**
 ```seclang
@@ -798,7 +820,10 @@ SecResponseBodyLimitAction ProcessPartial
 
 **Sintaxis:** `SecResponseBodyMimeType MIMETYPE MIMETYPE ...`
 
-Se pueden utilizar múltiples directivas SecResponseBodyMimeType para añadir tipos MIME.
+**Por defecto:** `text/plain text/html`
+
+La primera directiva SecResponseBodyMimeType sustituye la lista por defecto;
+las directivas siguientes le añaden tipos MIME.
 Use SecResponseBodyMimeTypesClear para borrar los tipos MIME configurados previamente y comenzar de nuevo.
 
 **Ejemplo:**
@@ -921,11 +946,22 @@ SecRuleRemoveByTag my-tag
 
 **Nota:** OWASP CRS tiene una lista de etiquetas compatibles https://coreruleset.org/docs/rules/metadata/
 
+## SecRuleScript
+
+**Descripción:** Acepta e ignora una regla de script. Se rechaza cuando forma parte de una cadena de reglas, porque al descartar ese eslabón las reglas que lo rodean quedarían unidas a la cadena equivocada.
+
+**Sintaxis:** `SecRuleScript /path/to/script.lua [ACTIONS]`
+
+**Ejemplo:**
+```seclang
+SecRuleScript "/path/to/script.lua" "id:1,phase:1,pass"
+```
+
 ## SecRuleUpdateActionByID
 
 **Descripción:** Actualiza la lista de acciones de la(s) regla(s) especificada(s).
 
-**Sintaxis:** `SecRuleUpdateActionById ID ACTIONLIST`
+**Sintaxis:** `SecRuleUpdateActionById ID|RANGE [ID|RANGE ...] ACTIONLIST`
 
 Esta directiva sobrescribirá la lista de acciones de la regla especificada con las acciones proporcionadas en el segundo parámetro.
 Tiene dos limitaciones: no puede usarse para cambiar el ID o la fase de una regla.
@@ -935,20 +971,44 @@ El siguiente ejemplo muestra cómo se utiliza [`SecRuleUpdateActionById`](#secru
 ```seclang
 SecRuleUpdateActionById 12345 "deny,status:403"
 ```
-El ID de la regla puede ser un ID individual o rangos de IDs. Los destinos se separan con el carácter de tubería.
+El ID de la regla puede ser un ID individual o rangos de IDs.
+Solo se aplica a las reglas ya cargadas, así que debe colocarse después de las reglas que actualiza
+(por ejemplo, después de `Include crs/*.conf`). Un ID o rango que no coincide con ninguna regla
+cargada se omite tras comprobar sus acciones, y el único aviso es una advertencia
+en el registro de depuración.
 
 ## SecRuleUpdateTargetByID
 
 **Descripción:** Actualiza la lista de destinos (variables) de la(s) regla(s) especificada(s).
 
-**Sintaxis:** `SecRuleUpdateTargetById ID TARGET1[|TARGET2|TARGET3]`
+**Sintaxis:** `SecRuleUpdateTargetById ID|RANGE [ID|RANGE ...] TARGET1[|TARGET2|TARGET3]`
 
 Esta directiva añadirá variables a la regla especificada con los destinos proporcionados en el segundo parámetro.
 El ID de la regla puede ser un ID individual o rangos de IDs. Los destinos se separan con el carácter de tubería.
+Solo se aplica a las reglas ya cargadas, así que debe colocarse después de las reglas que actualiza
+(por ejemplo, después de `Include crs/*.conf`). Un ID o rango que no coincide con ninguna regla
+cargada se omite tras comprobar sus destinos, y el único aviso es una advertencia
+en el registro de depuración.
+Se rechaza la forma de ModSecurity que sustituye destinos, con un segundo argumento de destino.
 
 **Ejemplo:**
 ```seclang
 SecRuleUpdateTargetById 7 "!REQUEST_HEADERS:/xyz/"
+```
+
+## SecRuleUpdateTargetByMsg
+
+**Descripción:** Actualiza la lista de destinos (variables) de la(s) regla(s) especificada(s) por mensaje.
+
+**Sintaxis:** `SecRuleUpdateTargetByMsg MSG TARGET1[|TARGET2|TARGET3]`
+
+Añade los destinos proporcionados en el segundo parámetro a todas las reglas cuyo `msg` sea igual al primer
+parámetro, o los excluye cuando van precedidos de `!`. La coincidencia es por igualdad de cadena sensible a mayúsculas.
+El mensaje puede contener espacios. Los destinos se separan con el carácter de tubería.
+
+**Ejemplo:**
+```seclang
+SecRuleUpdateTargetByMsg "SQL Injection Attack" "!ARGS:query"
 ```
 
 ## SecRuleUpdateTargetByTag
@@ -959,9 +1019,7 @@ SecRuleUpdateTargetById 7 "!REQUEST_HEADERS:/xyz/"
 
 Como alternativa a [`SecRuleUpdateTargetById`](#secruleupdatetargetbyid), esta directiva añadirá variables a la regla especificada
 con los destinos proporcionados en el segundo parámetro. Puede ser útil para actualizar un grupo completo de reglas.
-La coincidencia es por igualdad de cadena sensible a mayúsculas.
-Esta directiva añadirá variables a la regla especificada con los destinos proporcionados en el segundo parámetro.
-El ID de la regla puede ser un ID individual o rangos de IDs. Los destinos se separan con el carácter de tubería.
+La coincidencia es por igualdad de cadena sensible a mayúsculas. Los destinos se separan con el carácter de tubería.
 
 **Nota:** OWASP CRS proporciona una lista de [etiquetas compatibles](https://coreruleset.org/docs/3-about-rules/metadata/#tags-about-rule-classification).
 
@@ -992,7 +1050,7 @@ SecRxPreFilter On
 
 ## SecSensorID
 
-**Descripción:** Establece un identificador para esta instancia de Coraza, útil cuando varios sensores escriben en un registro compartido.
+**Descripción:** Establece un identificador para esta instancia de Coraza, útil cuando varios sensores escriben en un registro compartido. El valor se escribe en el pie del registro de auditoría (parte H).
 
 **Sintaxis:** `SecSensorID "ID"`
 
@@ -1003,9 +1061,12 @@ SecSensorID "sensor-01"
 
 ## SecServerSignature
 
-**Descripción:** Establece la firma de servidor que comunica Coraza. Si el valor va entre comillas, estas se eliminan.
+**Descripción:** Establecería la firma del servidor. Si el valor va entre comillas, estas se eliminan.
 
 **Sintaxis:** `SecServerSignature "SIGNATURE"`
+
+**Nota:** Coraza acepta esta directiva por compatibilidad con las configuraciones de ModSecurity, pero
+no tiene ningún efecto. El motor no escribe ninguna cabecera Server en la respuesta.
 
 **Ejemplo:**
 ```seclang
@@ -1029,9 +1090,19 @@ SecUploadDir /tmp/coraza/uploads
 
 ## SecUploadFileLimit
 
-**Descripción:** Establece el número máximo de ficheros subidos que se gestionan por request. El valor se analiza, pero todavía no se aplica; véase corazawaf/coraza#1686 para la discusión al respecto.
+**Descripción:** Establece el número máximo de partes de fichero de un cuerpo de solicitud multipart que se almacenan.
 
 **Sintaxis:** `SecUploadFileLimit [NUMBER]`
+
+**Por defecto:** `100`
+
+Una vez superado el límite, el processor multipart sigue analizando el cuerpo: las partes de fichero posteriores
+aparecen en FILES, FILES_NAMES y FILES_SIZES, pero su contenido se descarta en lugar de escribirse
+en un fichero temporal, y los campos posteriores se inspeccionan con normalidad. Además, establece
+MULTIPART_FILE_LIMIT_EXCEEDED y MULTIPART_STRICT_ERROR en 1, de modo que la regla 200003 de
+coraza.conf-recommended rechaza la solicitud. Cuentan todas las partes de fichero, haya o no
+acceso al sistema de ficheros. Una parte de fichero quoted-printable escribe un segundo fichero temporal ya decodificado,
+así que como máximo se escriben el doble de ficheros temporales que el límite. Con 0 se desactiva el límite.
 
 **Ejemplo:**
 ```seclang
@@ -1074,7 +1145,7 @@ SecUploadKeepFiles RelevantOnly
 
 ## SecWebAppID
 
-**Descripción:** Establece un identificador para la aplicación web protegida. El valor queda disponible para las reglas y los registros de auditoría.
+**Descripción:** Establece un identificador para la aplicación web protegida. El valor se escribe en el pie del registro de auditoría (parte H); no está disponible para las reglas.
 
 **Sintaxis:** `SecWebAppID "NAME"`
 
@@ -1090,8 +1161,7 @@ SecWebAppID "my_application"
 **Sintaxis:** `SecTmpDir /path/to/dir`
 
 **Nota:** Este manejador respalda `SecArgumentSeparator`, `SecCookieFormat`,
-`SecRuleUpdateTargetByMsg`, `SecRuleScript`, `SecRulePerfTime`, `SecUnicodeMap` y
-`SecTmpDir`. Todas se aceptan y se ignoran.
+`SecRulePerfTime`, `SecUnicodeMap` y `SecTmpDir`. Todas se aceptan y se ignoran.
 
 **Ejemplo:**
 ```seclang
